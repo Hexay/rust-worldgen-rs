@@ -1,0 +1,65 @@
+{
+  "ilspycmdVersion": "9.0.0.7889",
+
+  "assemblies": ["Assembly-CSharp.dll", "Rust.Global.dll", "Rust.World.dll"],
+
+  "closureDepth": 1,
+
+  "extraRoots": [
+    "ProceduralComponent",
+    "SpawnFilter",
+    "Prefab",
+    "PrefabPriority",
+    "TerrainMeta",
+    "TerrainHeightMap",
+    "TerrainTopology",
+    "TerrainBiome",
+    "TerrainSplat",
+    "SeedRandom",
+    "SeedEx",
+    "GJK",
+    "Simplex",
+    "OBB",
+    "SpawnHandler",
+    "WorldSetup",
+    "WorldSerialization",
+    "World",
+
+    "TerrainFilterEx",
+    "TerrainCheckEx",
+    "WaterCheckEx",
+    "TerrainAnchorEx",
+    "TerrainModifierEx",
+    "TerrainPlacementEx",
+    "DecorComponentEx",
+    "EnvironmentVolumeCheckEx",
+    "EnvironmentVolumeEx",
+    "TerrainFootprintEx",
+    "RayEx",
+    "Vector2Ex",
+
+    "EnvironmentVolume",
+    "EnvironmentManager",
+    "GamePhysics",
+    "MonumentTier",
+    "TerrainTopologyMapJobUtil",
+    "TerrainCarve",
+    "TerrainHeightAdd",
+    "TerrainHeightSet",
+    "TerrainPlacementBlocked",
+
+    "ProceduralObject",
+    "AddToAlphaMap",
+    "MaterialSetup"
+  ],
+
+  "excludeTypes": [],
+
+  "excludeFilePatterns": [
+    "Properties/AssemblyInfo.cs",
+    "UnitySourceGeneratedAssemblyMonoScriptTypes_v1.cs",
+    "__JobReflectionRegistrationOutput__*.cs"
+  ],
+
+  "specDocs": ["docs/spec/PLACEMENT-SPEC.md", "docs/spec/GJK-SPEC.md", "docs/perf/PERF-PLACERS.md", "worldgen/src/**/*.rs"]
+}

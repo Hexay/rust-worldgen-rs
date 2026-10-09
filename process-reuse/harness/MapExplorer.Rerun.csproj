@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\..\probe\build\GameAssemblies.props" />
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>MapExplorer.Rerun</AssemblyName>
+    <RootNamespace>MapExplorer.Rerun</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <!-- The game ships its own copies; shipping ours would conflict at load time. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- TerrainData, reached through TerrainMeta.Data in the terrain-state diagnostic. -->
+    <Reference Include="UnityEngine.TerrainModule">
+      <HintPath>$(RustManagedDir)\UnityEngine.TerrainModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- SingletonComponent<T>, the base of TerrainGenerator. -->
+    <Reference Include="Facepunch.UnityEngine">
+      <HintPath>$(RustManagedDir)\Facepunch.UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

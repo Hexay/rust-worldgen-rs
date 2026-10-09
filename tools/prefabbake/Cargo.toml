@@ -1,0 +1,19 @@
+# Built on its own, never from the worldgen build — see docs/guides/PLACEMENT-BAKE.md.
+[package]
+name = "prefabbake"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rustmap-assets = { path = "../rustmap-assets" }
+
+[profile.release]
+opt-level = 2
+
+[[bin]]
+name = "prefabbake"
+path = "main.rs"
+
+# Standalone: worldgen has no workspace and must not acquire one through this.
+[workspace]

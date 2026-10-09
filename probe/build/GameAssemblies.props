@@ -1,0 +1,80 @@
+<Project>
+
+  <!-- Override the location per machine:
+       dotnet build -p:RustManagedDir="D:\rustds\RustDedicated_Data\Managed" -->
+  <PropertyGroup>
+    <RustManagedDir Condition="'$(RustManagedDir)' == ''">$(RUST_MANAGED_DIR)</RustManagedDir>
+    <RustManagedDir Condition="'$(RustManagedDir)' == '' And '$(RUST_SERVER_DIR)' != ''">$(RUST_SERVER_DIR)\RustDedicated_Data\Managed</RustManagedDir>
+  </PropertyGroup>
+
+  <Target Name="CheckRustManagedDir" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(RustManagedDir)')"
+           Text="RustManagedDir not found: '$(RustManagedDir)'. Set RUST_MANAGED_DIR or RUST_SERVER_DIR, run via `task probe:build`, or pass -p:RustManagedDir=..." />
+  </Target>
+
+  <!-- Private=false throughout: the server ships its own copies and shipping ours would clash
+       at load time. -->
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(RustManagedDir)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(RustManagedDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- IHarmonyModHooks / OnHarmonyMod*Args live here, not in Assembly-CSharp. -->
+    <Reference Include="Rust.Harmony">
+      <HintPath>$(RustManagedDir)\Rust.Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Rust.World">
+      <HintPath>$(RustManagedDir)\Rust.World.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Rust.Data">
+      <HintPath>$(RustManagedDir)\Rust.Data.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(RustManagedDir)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(RustManagedDir)\Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Collider, reached through WaterBody.Triggers in the monument dump. -->
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>$(RustManagedDir)\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- SeedRandom, the RNG every seeded stage draws from. -->
+    <Reference Include="Rust.Global">
+      <HintPath>$(RustManagedDir)\Rust.Global.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- ErosionTrace needs NativeArray<float> and JobHandle in its injected signature. -->
+    <Reference Include="Unity.Collections">
+      <HintPath>$(RustManagedDir)\Unity.Collections.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.Mathematics">
+      <HintPath>$(RustManagedDir)\Unity.Mathematics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- SingletonComponent<T>, TerrainMeta's base. Needed once TerrainMeta.AlphaMap is touched
+         directly, which ProceduralObjectAlpha does; the members other probes use resolve without it. -->
+    <Reference Include="Facepunch.UnityEngine">
+      <HintPath>$(RustManagedDir)\Facepunch.UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Vector2i. Only the TerrainMap.ForEachParallel overload set names it, so it is needed for
+         overload resolution even where the call passes Vector3s. -->
+    <Reference Include="Facepunch.System">
+      <HintPath>$(RustManagedDir)\Facepunch.System.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,33 @@
+# Rust
+/worldgen/target*/
+/target/
+# tools/* are standalone crates built on their own; the anchored rules above do not reach them.
+/tools/*/target/
+
+# .NET probe
+/probe/bin/
+/probe/obj/
+/process-reuse/*/bin/
+/process-reuse/*/obj/
+
+# Secrets
+.env
+
+# Traces are probe output, regenerable with `task probe:collect`; tests read them via MAPX_TRACES.
+/traces/*
+/bakes/
+
+# Decompiled game code is Facepunch's and is never committed: `task decomp:snapshot` regenerates
+# snapshots/ from a server install, `task decomp:accept` copies it to the diff baseline.
+/snapshots/
+/snapshots-baseline/
+
+# Full decompile cache for `task decomp:regime` — regenerable in ~30 s, keyed on assembly hash.
+/.decomp-cache/
+
+# Agent worktrees and private working notes
+/.claude/
+/claude_docs/
+
+# Python bytecode from scripts/
+__pycache__/

@@ -1,0 +1,20 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The tier that needs no game install: MAPX_TRACES is unset, so the corpus tests report ignored.
+# golden, mapcheck and verify:all need captures and run locally — `task gate`.
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - name: Clippy
+        run: cargo clippy --profile fast --manifest-path worldgen/Cargo.toml --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --profile fast --manifest-path worldgen/Cargo.toml

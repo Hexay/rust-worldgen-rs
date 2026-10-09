@@ -1,0 +1,60 @@
+[package]
+name = "worldgen"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99"
+description = "Bit-exact reimplementation of Rust's procedural world generator for one server build"
+license-file = "../LICENSE"
+publish = false
+default-run = "worldgen"
+
+# `generate` and `chain`. Investigation and perf tooling is `worldgen-lab` (src/lab/).
+[[bin]]
+name = "worldgen"
+path = "src/main.rs"
+required-features = ["oracle"]
+
+[[bin]]
+name = "worldgen-lab"
+path = "src/lab/main.rs"
+required-features = ["oracle"]
+
+[dependencies]
+
+# Only pulled in by `--features physx`, which compiles PhysX 4.1's own convex cooking source for
+# `cook-convex` (see `physx/convex.cpp`). The default build stays dependency-free and pure Rust —
+# this must never be on the path the viewer's wasm build takes.
+[build-dependencies]
+cc = { version = "1.2", optional = true }
+
+[features]
+default = ["oracle"]
+# `src/oracle/`: scoring against captures. Generation never needs it; a library-only consumer
+# takes `default-features = false`. Both bins and the capture-reading test modules require it.
+oracle = []
+# Build `physx/convex.cpp` for `cook-convex` (bake.sh). Needs PHYSX_SRC pointing at a checkout of
+# NVIDIAGameWorks/PhysX branch 4.1, and a C++ toolchain.
+physx = ["dep:cc"]
+# Install the counting global allocator, so `cost --mem` can reconcile the declared footprint
+# against real live/peak bytes. Off by default: the bit-exact path should carry no instrumentation
+# it does not need, and the placers allocate per candidate site.
+memprofile = []
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+opt-level = 3
+# The erosion kernels live in their own module; without this they land in a different codegen unit
+# from the passes that call them and stop being inlined — measured 3.5x on the whole stage.
+codegen-units = 1
+# Symbols and line numbers for the sampling profilers — see README "Profiling". Costs nothing at
+# runtime and, on MSVC, nothing in the binary either: it all lands in the .pdb.
+debug = "line-tables-only"
+
+# Correctness iteration: ~9s rebuild after an edit vs ~55s for release. Float results are identical
+# (no fast-math; `chain` output diffed equal 2026-09-30) — only speed differs, so timing work uses release.
+[profile.fast]
+inherits = "release"
+codegen-units = 16
+incremental = true

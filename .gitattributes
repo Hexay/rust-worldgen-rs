@@ -1,0 +1,5 @@
+* text=auto eol=lf
+
+# Fixtures are compared byte-for-byte; git must not re-encode or line-end them.
+*.bin binary
+*.map binary

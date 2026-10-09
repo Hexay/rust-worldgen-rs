@@ -1,0 +1,246 @@
+version: '3'
+
+vars:
+  SERVER: '{{.RUST_SERVER_DIR | default "C:/rust-builds/staging-25675327"}}'
+
+env:
+  RUST_MANAGED_DIR: '{{.SERVER}}/RustDedicated_Data/Managed'
+
+tasks:
+  probe:build:
+    desc: Build the worldgen probe (needs the dedicated server installed)
+    cmds:
+      - dotnet build probe -c Release {{.CLI_ARGS}}
+
+  probe:deploy:
+    desc: Build + copy the probe to the server's HarmonyMods
+    deps: [probe:build]
+    cmds:
+      # pwsh, not powershell: the same line has to run on the Linux capture box.
+      - cmd: pwsh -NoProfile -Command "Copy-Item 'probe/bin/Release/netstandard2.1/MapExplorer.WorldProbe.dll' '{{.SERVER}}/HarmonyMods/' -Force"
+      - echo "deployed MapExplorer.WorldProbe.dll to {{.SERVER}}/HarmonyMods"
+
+  gen:
+    desc: 'Run the worldgen binary (generate, chain) — task gen -- generate --seed 12345 --size 1000 --schedule ../traces/25675327-1000-12345'
+    dir: worldgen
+    cmds:
+      - cargo run --profile fast --bin worldgen -- {{.CLI_ARGS}}
+
+  lab:
+    desc: 'Run an investigation/perf command — task lab -- layers --seed 12345 --size 1000'
+    dir: worldgen
+    cmds:
+      - cargo run --profile fast --bin worldgen-lab -- {{.CLI_ARGS}}
+
+  test:
+    # Corpus tests run only when MAPX_TRACES is set at build time — see worldgen/src/testkit.rs.
+    desc: Unit tests; corpus tests too when MAPX_TRACES is set (seconds either way)
+    dir: worldgen
+    cmds:
+      - cargo test
+
+  test:all:
+    desc: Unit tests plus the ignored trace tests, e.g. 512 erosion iterations (needs MAPX_TRACES)
+    dir: worldgen
+    cmds:
+      - cargo test --profile fast -- --include-ignored
+
+  cost:
+    desc: 'Per-stage wall time and cost-to-disqualify — task cost -- --seed 1337 --size 4500 --threads 0'
+    dir: worldgen
+    cmds:
+      - cargo run --release --bin worldgen-lab -- cost {{.CLI_ARGS}}
+
+  mem:
+    desc: 'Per-array memory footprint — task mem -- --size 4500'
+    dir: worldgen
+    cmds:
+      - cargo run --release --bin worldgen-lab -- mem {{.CLI_ARGS}}
+
+  profile:
+    desc: 'Per-pass split inside erosion — task profile -- --size 1000 --input ../traces/25675327-1000-12345/snapshots --threads 0'
+    dir: worldgen
+    cmds:
+      - cargo run --release --bin worldgen-lab -- erosion --profile {{.CLI_ARGS}}
+
+  bandwidth:
+    desc: 'Per-pass GB/s against a measured streaming ceiling — task bandwidth -- --size 4500 --input ../traces/25675327-4500-1337/snapshots --threads 0'
+    dir: worldgen
+    cmds:
+      - cargo run --release --bin worldgen-lab -- erosion --bandwidth {{.CLI_ARGS}}
+
+  domains:
+    desc: 'Range of the casts transport performs, over every cell of every iteration — task domains -- --size 1000 --input ../traces/25675327-1000-12345/snapshots --threads 0'
+    dir: worldgen
+    cmds:
+      - cargo run --release --bin worldgen-lab -- erosion --domains {{.CLI_ARGS}}
+
+  flame:
+    desc: 'Line-level flamegraph of one command — task flame -- erosion --size 1000 --input ../traces/25675327-1000-12345/snapshots. Needs `cargo install flamegraph` and an elevated shell.'
+    dir: worldgen
+    cmds:
+      - cargo flamegraph --bin worldgen-lab -- {{.CLI_ARGS}}
+
+  chain:
+    desc: 'Run every ported stage on the PREVIOUS stage''s output — task chain -- --trace ../traces/25675327-1000-12345 --size 1000'
+    dir: worldgen
+    cmds:
+      - cargo run --profile fast -- chain {{.CLI_ARGS}}
+
+  chain:profile:
+    desc: 'Per-stage run/score/churn for the whole walk — task chain:profile -- --trace ../traces/25675327-1000-12345 --size 1000. Add --features memprofile to the build for the byte columns; see docs/perf/PERF-CHAIN.md'
+    dir: worldgen
+    cmds:
+      - cargo run --release --bin worldgen -- chain --profile {{.CLI_ARGS}}
+
+  chain:control:
+    desc: 'Prove chain can fail: poison the genesis, suppress patching, expect STALE at orders 3-9'
+    dir: worldgen
+    cmds:
+      - cargo run --profile fast -- chain --trace ../traces/25675327-1000-12345 --size 1000 --input ../traces/25675327-1000-12345/snapshots/347-GenerateCliffTopology --no-patch --order 9
+
+  probe:placers:
+    desc: 'Capture the decor prefab rules and the placer funnel — task probe:placers -- -Seed 12345 -Size 1000'
+    cmds:
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -Placers -Name 1000-12345-placers {{.CLI_ARGS}}
+
+  verify:
+    desc: 'Per-stage blame table against a trace — task verify -- -Trace ../traces/<run>'
+    cmds:
+      - pwsh -NoProfile -File scripts/verify/verify.ps1 {{.CLI_ARGS}}
+
+  probe:run:
+    desc: 'Generate a world and collect + audit its trace — task probe:run -- -Seed 1337 -Size 4500 -Verify'
+    cmds:
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 {{.CLI_ARGS}}
+
+  probe:rules:
+    # A world capture runs MAPX_MONUMENT_RULES=0, so a stage's rules come from whichever sibling
+    # trace sorts first — a different build, silently. After an update, capture rules here and point
+    # MAPX_RULES_TRACE at the result. MAPX_MONUMENT_FOLDER is not optional: unscoped, the run dies
+    # in the all-folders attribute warmup (server exits 1 at "Loading Monument Prefabs", nothing
+    # logged); scoped to what the stage declares it is 209 MB instead of ~1 GB. Rules are static per
+    # prefab, so size 1000 answers for 4500.
+    desc: 'Capture monument rules at the installed build — task probe:rules -- -Name 1000-12345-rules-b25'
+    env:
+      MAPX_MONUMENT_FOLDER: 'monument/xlarge,monument/large,monument/medium,monument/small'
+    cmds:
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -MonumentSurvey -Seed 12345 -Size 1000 {{.CLI_ARGS}}
+
+  lockstep:
+    desc: 'After a game update: re-trace both sizes and blame-table each — several minutes, ~1 GB'
+    cmds:
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -Seed 12345 -Size 1000 -Verify
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -Seed 1337 -Size 4500 -Verify
+
+  mapcheck:
+    desc: 'End-to-end: generate each reference seed/size and compare the .map record by record against the game''s — scripts/verify/mapcheck.sh'
+    cmds:
+      - bash scripts/verify/mapcheck.sh
+
+  golden:
+    desc: 'Refactor gate: generate .maps + chain table must be byte-identical to the recorded golden set — scripts/verify/golden.sh'
+    cmds:
+      - cargo build --release -q --manifest-path worldgen/Cargo.toml
+      - bash scripts/verify/golden.sh check
+
+  golden:record:
+    desc: 'Record the current binary''s output as the golden set (only after a deliberate behaviour change)'
+    cmds:
+      - cargo build --release -q --manifest-path worldgen/Cargo.toml
+      - bash scripts/verify/golden.sh record
+
+  verify:all:
+    desc: 'Blame table against every committed fixture, bakes wired in — the full regression sweep. Rows and why each exists: scripts/verify/verify-all.sh'
+    cmds:
+      - bash scripts/verify/verify-all.sh
+
+  gate:
+    desc: 'Every merge gate in one run: tests, clippy, golden, mapcheck, verify:all — scripts/verify/gate.sh (several minutes; background it)'
+    cmds:
+      - bash scripts/verify/gate.sh
+
+  clippy:
+    desc: Clippy over every target with warnings denied
+    dir: worldgen
+    cmds:
+      - cargo clippy --profile fast --all-targets -- -D warnings
+
+  decomp:snapshot:
+    desc: 'Refresh snapshots/ from the installed server — task decomp:snapshot -- -Label build-291'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/snapshot.ps1 {{.CLI_ARGS}}
+
+  decomp:diff:
+    desc: 'What changed since the accepted baseline — index first, then closure bodies'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/report.ps1 {{.CLI_ARGS}}
+
+  decomp:accept:
+    desc: 'Make the current snapshots/ the baseline decomp:diff compares against'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/accept.ps1
+
+  decomp:rot:
+    desc: 'Are the bodies the spec docs quote or pin by hash still true of the shipped build?'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/specrot.ps1 {{.CLI_ARGS}}
+
+  decomp:regime:
+    desc: 'Burst or Mono at every call site of a method — task decomp:regime -- BitUtility.Float2Short'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/regime.ps1 {{.CLI_ARGS}}
+
+  decomp:tag:
+    desc: 'Propose spec tags for untagged C# fences — add -Apply to insert them'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/tagspecs.ps1 {{.CLI_ARGS}}
+
+  decomp:hash:
+    desc: 'Hash tag pinning a member the specs describe in prose — task decomp:hash -- "Assembly-CSharp/PlaceMonuments#GetDistanceInfo"'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/spechash.ps1 {{.CLI_ARGS}}
+
+  reuse:build:
+    desc: Build the process-reuse harness
+    cmds:
+      - dotnet build process-reuse/harness -c Release {{.CLI_ARGS}}
+
+  reuse:control:
+    desc: 'Step 1 control — same seed twice in one process. Must pass before the A/B/A means anything.'
+    cmds:
+      - pwsh -NoProfile -File process-reuse/scripts/rerun.ps1 -Plan 1337,1337 -Size 1000
+
+  reuse:aba:
+    desc: 'Step 1 — A/B/A in one process; GREEN means no state leaks across seeds'
+    cmds:
+      - pwsh -NoProfile -File process-reuse/scripts/rerun.ps1 -Plan 1337,4242,1337 -Size 1000
+
+  reuse:criu:
+    desc: 'Step 2 — install CRIU on the capture box (ssh host in MAPX_CAPTURE_HOST) and probe whether it can checkpoint the server'
+    requires:
+      vars: [MAPX_CAPTURE_HOST]
+    cmds:
+      - ssh {{.MAPX_CAPTURE_HOST}} 'bash -s' < process-reuse/criu/install-criu.sh
+      - ssh {{.MAPX_CAPTURE_HOST}} 'bash -s' < process-reuse/criu/feasibility.sh
+
+  bake:
+    desc: Bake every per-prefab library `generate` needs into bakes/<buildid>/ (slow; background it)
+    cmds:
+      - bash scripts/bake/bake.sh {{.CLI_ARGS}}
+
+  generate:
+    desc: 'Trace-free generate with the baked libraries — task generate -- 1337 4500 25675327-4500-1337 25675327-1000-12345'
+    cmds:
+      - bash scripts/bake/generate.sh {{.CLI_ARGS}}
+
+  gen:verify:
+    desc: Deprecated alias for `task verify`
+    cmds:
+      - task: verify
+
+  probe:collect:
+    desc: 'Copy trace output back into traces/ — pass the run dir name, e.g. task probe:collect -- 1000-12345'
+    cmds:
+      - cmd: pwsh -NoProfile -Command "$r='{{.CLI_ARGS}}'; New-Item -ItemType Directory -Force \"traces/$r\" | Out-Null; Copy-Item -Recurse -Force \"{{.SERVER}}/HarmonyMods/mapx-trace/$r/*\" \"traces/$r/\""
+      - echo "collected into traces/{{.CLI_ARGS}}"

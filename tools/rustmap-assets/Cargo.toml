@@ -1,0 +1,17 @@
+# The Unity asset-bundle reader the bake crates share. Built on its own, never from the worldgen
+# build — see docs/guides/PLACEMENT-BAKE.md.
+[package]
+name = "rustmap-assets"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+lz4_flex = { version = "0.11", default-features = false, features = ["safe-decode", "std"] }
+
+[[bin]]
+name = "manifest"
+path = "src/bin/manifest.rs"
+
+# Standalone: worldgen has no workspace and must not acquire one through this.
+[workspace]
