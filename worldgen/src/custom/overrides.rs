@@ -15,7 +15,7 @@ const MAIN: &str = "monument/xlarge,monument/large,monument/medium,monument/smal
 
 /// `(stage type, ResourceFolder)` of the stage that loads `folder`, or `None` for one this module
 /// cannot address: decor and powerline folders, and the offshore stage (no same-type distance).
-pub(super) fn stage_of(folder: &str) -> Option<(&'static str, &str)> {
+pub(crate) fn stage_of(folder: &str) -> Option<(&'static str, &str)> {
     match folder {
         "monument/xlarge" | "monument/large" | "monument/medium" | "monument/small" => Some(("PlaceMonuments", MAIN)),
         "monument/roadside" => Some(("PlaceMonumentsRoadside", folder)),
@@ -26,25 +26,25 @@ pub(super) fn stage_of(folder: &str) -> Option<(&'static str, &str)> {
 }
 
 /// The folder of a `prefabs::blocking` entry: `monument/large/x.prefab` → `monument/large`.
-pub(super) fn folder_of(path: &str) -> &str {
+pub(crate) fn folder_of(path: &str) -> &str {
     path.trim_end_matches('/').rsplit_once('/').map_or(path, |(dir, file)| if file.ends_with(".prefab") { dir } else { path.trim_end_matches('/') })
 }
 
 /// Whether a prefab rule on `path` reaches a record the port reads: the monument stages' folders.
-pub(super) fn prefab_addressable(path: &str) -> bool {
+pub(crate) fn prefab_addressable(path: &str) -> bool {
     let folder = folder_of(path);
     folder == "monument/offshore" || stage_of(folder).is_some()
 }
 
 /// `BiomeAngle` / `LootAngle` enum → degrees. The game has no such enum; these put the named
 /// biome or tier at the named edge (see docs/guides/CUSTOM-GENERATOR.md for how they were read).
-pub(super) const BIOME_DEGREES: [(&str, f64); 4] =
+pub(crate) const BIOME_DEGREES: [(&str, f64); 4] =
     [("TopSnowBottomDesert", 0.0), ("LeftDesertRightSnow", 90.0), ("TopDesertBottomSnow", 180.0), ("LeftSnowRightDesert", 270.0)];
-pub(super) const LOOT_DEGREES: [(&str, f64); 4] =
+pub(crate) const LOOT_DEGREES: [(&str, f64); 4] =
     [("TopTier2BottomTier0", 0.0), ("LeftTier0RightTier2", 90.0), ("TopTier0BottomTier2", 180.0), ("LeftTier2RightTier0", 270.0)];
 
 #[derive(Default)]
-pub(super) struct Writes {
+pub(crate) struct Writes {
     stages: Vec<(String, String, BTreeMap<String, Value>)>,
     prefabs: Vec<PrefabRule>,
     /// One rule per `(after, type)`, in first-write order.
@@ -53,13 +53,13 @@ pub(super) struct Writes {
 
 impl Writes {
     /// `MinWorldSize = 0` on every instance of `kind` (a ring stage has one).
-    pub(super) fn force(&mut self, kind: &str, folder: Option<&str>) -> Result<(), ()> {
+    pub(crate) fn force(&mut self, kind: &str, folder: Option<&str>) -> Result<(), ()> {
         self.stage(kind, folder.unwrap_or(""), "MinWorldSize", Value::Number(0.0), Merge::Equal)
     }
 
     /// One field of the stage `(kind, ResourceFolder)`; `""` matches every instance of `kind`.
     /// `Err` when another member already set it to a different value under [`Merge::Equal`].
-    pub(super) fn stage(&mut self, kind: &str, folder: &str, member: &str, value: Value, merge: Merge) -> Result<(), ()> {
+    pub(crate) fn stage(&mut self, kind: &str, folder: &str, member: &str, value: Value, merge: Merge) -> Result<(), ()> {
         let at = match self.stages.iter().position(|(k, f, _)| k == kind && f == folder) {
             Some(at) => at,
             None => {
@@ -77,11 +77,11 @@ impl Writes {
         Ok(())
     }
 
-    pub(super) fn prefab(&mut self, path: &str, component: &str, member: &str, value: Value) {
+    pub(crate) fn prefab(&mut self, path: &str, component: &str, member: &str, value: Value) {
         self.prefabs.push(PrefabRule { path: path.to_string(), component: component.to_string(), set: vec![(member.to_string(), value)] });
     }
 
-    pub(super) fn axis(&mut self, biome: Option<&str>, loot: Option<&str>) {
+    pub(crate) fn axis(&mut self, biome: Option<&str>, loot: Option<&str>) {
         let degrees = |table: &[(&str, f64)], name: Option<&str>| table.iter().find(|(n, _)| Some(*n) == name).map(|(_, d)| *d);
         let biome = degrees(&BIOME_DEGREES, biome);
         // RustMaps: a Default loot angle follows a set biome angle plus 90 degrees.
@@ -95,12 +95,12 @@ impl Writes {
     }
 
     /// `World.Config.PercentageBiomeJungle`, which no config file can carry (see `WorldConfig::loaded`).
-    pub(super) fn jungle(&mut self, weight: f64) {
+    pub(crate) fn jungle(&mut self, weight: f64) {
         self.r#static(INIT, "World", "Config.PercentageBiomeJungle", weight);
     }
 
     /// Every river's `PathList.Width`, built at the literal 8 by `GenerateRiverLayout`.
-    pub(super) fn river_width(&mut self, width: f64) {
+    pub(crate) fn river_width(&mut self, width: f64) {
         self.r#static("GenerateRiverLayout:Process", "TerrainMeta", "Path.Rivers[].Width", width);
     }
 
@@ -117,7 +117,7 @@ impl Writes {
         set.push((member.to_string(), Value::Number(value)));
     }
 
-    pub(super) fn finish(self) -> Overrides {
+    pub(crate) fn finish(self) -> Overrides {
         let folder_where = |folder: &str| {
             if folder.is_empty() { Vec::new() } else { vec![("ResourceFolder".to_string(), Value::String(folder.to_string()))] }
         };
@@ -131,7 +131,7 @@ impl Writes {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Merge {
+pub(crate) enum Merge {
     /// Two members may set the field only to one value.
     Equal,
     /// The lower value wins (RustMaps `spacing`).

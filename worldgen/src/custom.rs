@@ -10,7 +10,7 @@
 pub mod adapt;
 mod biomes;
 pub mod monument;
-mod overrides;
+pub(crate) mod overrides;
 pub mod post;
 pub mod prefabs;
 mod read;

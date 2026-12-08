@@ -57,6 +57,23 @@ pub(super) fn empty_rule_gates(prefab: &Prefab, skipped: &mut usize) -> bool {
     true
 }
 
+/// `!prefab.ApplyEnvironmentVolumeChecks(pos, rot, scale)` — the third term of the second gate block.
+/// The labs carry one; it only bites once relaxed spacing lets them near a train tunnel.
+/// `skipped` counts candidates with no scene to ask, the same over-accepting reading as below.
+pub(super) fn environment_volume_checks(prefab: &Prefab, world: World, pos: Vec3, rot: Quat, scale: Vec3, skipped: &mut usize) -> bool {
+    if prefab.environment_volume_checks.is_empty() {
+        return true;
+    }
+    let Some(scene) = world.env_volumes else {
+        *skipped += 1;
+        return true;
+    };
+    crate::prefab::envvolume::apply(&prefab.environment_volume_checks, scene, pos, rot, scale).unwrap_or_else(|_| {
+        *skipped += 1;
+        true
+    })
+}
+
 /// `prefab.CheckEnvironmentVolumes(pos, rot, scale, Underground | TrainTunnels)` — the fourth term
 /// of the second gate block, and **the only gate here that reads no rule array**, so nothing about a
 /// prefab predicts whether it fires. Un-negated in the C# `||` chain: true means reject.

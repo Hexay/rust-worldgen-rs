@@ -146,7 +146,7 @@ the checklist is [LOCKSTEP](docs/guides/LOCKSTEP.md).
 | **Start here** | [PORT-SPEC](docs/spec/PORT-SPEC.md), then [PORTING-A-STAGE](docs/guides/PORTING-A-STAGE.md) |
 | **Specs** | [STAGE-GRAPH](docs/spec/STAGE-GRAPH.md), [PLACEMENT-SPEC](docs/spec/PLACEMENT-SPEC.md), [GJK-SPEC](docs/spec/GJK-SPEC.md), [NATIVE-READING](docs/spec/NATIVE-READING.md) |
 | **Method** | [BIT-EXACT-METHOD](docs/guides/BIT-EXACT-METHOD.md), [DECOMP-DIFF](docs/guides/DECOMP-DIFF.md) |
-| **Running** | [QUICKSTART](docs/guides/QUICKSTART.md), [ENVIRONMENT](docs/guides/ENVIRONMENT.md), [SEED-SEARCH](docs/guides/SEED-SEARCH.md), [CUSTOM-GENERATOR](docs/guides/CUSTOM-GENERATOR.md), [CUSTOM-POSTPROCESS](docs/guides/CUSTOM-POSTPROCESS.md) |
+| **Running** | [QUICKSTART](docs/guides/QUICKSTART.md), [ENVIRONMENT](docs/guides/ENVIRONMENT.md), [SEED-SEARCH](docs/guides/SEED-SEARCH.md), [CUSTOM-GENERATOR](docs/guides/CUSTOM-GENERATOR.md), [CUSTOM-POSTPROCESS](docs/guides/CUSTOM-POSTPROCESS.md), [RUSTMAPGEN](docs/guides/RUSTMAPGEN.md) |
 | **Captures** | [PROBE-RUNBOOK](docs/guides/PROBE-RUNBOOK.md), [CUSTOM-CAPTURES](docs/guides/CUSTOM-CAPTURES.md), [PLACEMENT-BAKE](docs/guides/PLACEMENT-BAKE.md) |
 | **Status** | [TARGET-BUILD](docs/status/TARGET-BUILD.md), [COVERAGE](docs/status/COVERAGE.md) |
 | **Performance** | [PERF-CHAIN](docs/perf/PERF-CHAIN.md), [PERF-EROSION](docs/perf/PERF-EROSION.md), [PERF-PLACERS](docs/perf/PERF-PLACERS.md) |

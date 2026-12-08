@@ -97,7 +97,9 @@ fn finish_height(ctx: &StageCtx, library: &Library, report: height::Report, heig
             &report.unnamed[..report.unnamed.len().min(5)]
         );
     }
-    if report.objects == 0 {
+    // Nothing placed and no mesh chunk yet (the schedule's first order): nothing to raise, not starved.
+    let empty_world = ctx.spawns.is_empty() && ctx.procedural.is_empty();
+    if report.objects == 0 && !empty_world {
         return Err(format!(
             "no AddToHeightMap to run: the library names {} prefabs and this run placed none of \
              them, and no mesh stage contributed a chunk — a height half that raises nothing is \

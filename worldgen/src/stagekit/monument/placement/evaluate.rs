@@ -13,7 +13,9 @@ use crate::prefab::terrainanchor;
 use crate::unity::Vec3;
 
 use super::clock::Clock;
-use super::gates::{boat_path, empty_rule_gates, environment_volumes, height_blend_clear, snap_dungeon_entrance};
+use super::gates::{
+    boat_path, empty_rule_gates, environment_volume_checks, environment_volumes, height_blend_clear, snap_dungeon_entrance,
+};
 use super::{Candidate, DistanceModel, Gates, Outcome, Prefab, Scored, World};
 
 /// Everything one call of the candidate loop holds fixed.
@@ -216,6 +218,7 @@ impl Search<'_> {
                     Some(self.filter),
                 )
                 && empty_rule_gates(prefab, &mut outcome.gates_skipped)
+                && environment_volume_checks(prefab, world, pos, candidate.rot, candidate.scale, &mut outcome.environment_volumes_skipped)
                 && environment_volumes(
                     prefab,
                     world,

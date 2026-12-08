@@ -86,7 +86,8 @@ fn terrain_filter(filter: &mut Value, member: &str, value: &Value) {
 fn priority(value: &Value) -> Option<i64> {
     match value {
         Value::String(name) => PRIORITIES.iter().position(|p| p == name).map(|i| i as i64),
-        Value::Number(n) if n.fract() == 0.0 && (0.0..=4.0).contains(n) => Some(*n as i64),
+        // 5 is `Highest + 1`, which rustmapgen's mod writes for a monument it places first.
+        Value::Number(n) if n.fract() == 0.0 && (0.0..=5.0).contains(n) => Some(*n as i64),
         _ => None,
     }
 }

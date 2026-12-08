@@ -278,9 +278,8 @@ pub fn prefabs(
                 environment_volumes: crate::prefab::envvolume::read_volumes(&prefab.rules["environmentVolumes"])?,
                 terrain_filters: terrain_checks::read_filters(&prefab.rules["terrainFilters"])?,
                 terrain_checks: terrain_checks::read_checks(&prefab.rules["terrainChecks"]),
-                has_unported_rules: ["waterChecks", "environmentVolumeChecks"]
-                    .iter()
-                    .any(|key| !prefab.rules[*key].is_empty()),
+                has_unported_rules: !prefab.rules["waterChecks"].is_empty(),
+                environment_volume_checks: crate::prefab::envvolume::read_checks(&prefab.rules["environmentVolumeChecks"])?,
                 boat_connects: boatpath::read_connects(&prefab.rules["pathConnects"])
                     .map_err(|m| format!("{}: {m}", prefab.name))?,
                 // Needs the placement bake, which this reader does not open — see

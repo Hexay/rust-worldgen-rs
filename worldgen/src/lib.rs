@@ -30,6 +30,7 @@ pub mod runtime;
 pub mod unity;
 pub mod formats;
 pub mod custom;
+pub mod rustmapgen;
 pub mod terrain;
 pub mod prefab;
 pub mod stagekit;

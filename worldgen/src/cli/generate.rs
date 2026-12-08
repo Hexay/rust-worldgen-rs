@@ -20,6 +20,7 @@ mod progress;
 mod settings;
 mod snapshots;
 
+pub use progress::REJECTED;
 use progress::Progress;
 use settings::Settings;
 

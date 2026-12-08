@@ -43,9 +43,10 @@ pub struct Prefab {
     /// `MonumentInfo.DungeonEntrance`. Adds a third clause to the reject test and snaps the
     /// accepted position onto the dungeon grid — see [`crate::prefab::dungeon`].
     pub dungeon_entrance: Option<crate::prefab::dungeon::DungeonEntrance>,
-    /// Whether the prefab carries any rule array this port cannot evaluate yet — `waterChecks` and
-    /// `environmentVolumeChecks`.
+    /// Whether the prefab carries any rule array this port cannot evaluate yet — `waterChecks`.
     pub(crate) has_unported_rules: bool,
+    /// `EnvironmentVolumeCheck[]` — see [`super::gates::environment_volume_checks`].
+    pub(crate) environment_volume_checks: Vec<crate::prefab::envvolume::PrefabCheck>,
     /// The `transform.localPosition` of every `TerrainPathConnect` of type `Boat`, in child order.
     /// Empty for every folder but `monument/harbor` and `monument/fishing_village`; see
     /// [`crate::stagekit::monument::boatpath`], which evaluates them.

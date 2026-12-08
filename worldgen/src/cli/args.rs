@@ -110,8 +110,8 @@ pub struct Args {
 /// `gjk` constructs its boxes rather than sampling a world, so it has no world size to speak of;
 /// `mapfile` and `placements` read a file that carries its own, and `trace` only asks which files a
 /// capture contains. `doctor` checks a size only when given one.
-const SIZELESS: [&str; 9] =
-    ["gjk", "raycast", "mapfile", "placements", "trace", "cook-convex", "doctor", "post", "post-check"];
+const SIZELESS: [&str; 10] =
+    ["gjk", "raycast", "mapfile", "placements", "trace", "cook-convex", "doctor", "post", "post-check", "rustmapgen-job"];
 
 /// Commands whose usage line already lists `--seed N` as mandatory. Enforced rather than defaulted
 /// because the world seed reaches `decor::apply` through a position-derived stream: omit it and the

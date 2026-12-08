@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod entry;
 pub mod env;
 pub mod generate;
+pub mod rustmapgen_job;
 pub mod search;
 
 pub fn run() -> ! {
@@ -18,6 +19,7 @@ pub fn run() -> ! {
             "chain" => chain::run(args),
             "doctor" => doctor::run(args),
             "generate" => generate::run(args),
+            "rustmapgen-job" => rustmapgen_job::run(args),
             "search" => search::run(args),
             "search-worker" => search::worker::run(args),
             _ => return None,
