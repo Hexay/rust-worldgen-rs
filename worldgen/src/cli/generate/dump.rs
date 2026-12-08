@@ -2,11 +2,24 @@
 //! layout (`<order:03>-<Class>/height.bin`, …) so anything that reads a capture reads these too.
 //! Used by scripts/media/render-gif.py.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use worldgen::pipeline::{Record, Walk};
 use worldgen::terrain::maps::to_bytes_i16;
+
+/// `MAPX_BOUNDARY_DUMP=DIR` with `MAPX_BOUNDARY_ORDERS=3,5,…`: the stage orders to write. Absent
+/// unless both are set, since every stage would be gigabytes. Lives here, not in `env.rs`, because
+/// `worldgen-lab` compiles `env.rs` too and would flag it unused.
+pub fn requested() -> Option<(PathBuf, Vec<u32>)> {
+    use super::super::env::{os_path, string};
+    let dir = os_path("MAPX_BOUNDARY_DUMP")?;
+    let orders: Vec<u32> = string("MAPX_BOUNDARY_ORDERS")?
+        .split(',')
+        .filter_map(|o| o.trim().parse().ok())
+        .collect();
+    (!orders.is_empty()).then_some((dir, orders))
+}
 
 /// Where the walk was when a boundary was dumped: `stage` of `total` ended, after `elapsed` of
 /// stage time (the sum of stage rows, so dump writes are not counted).

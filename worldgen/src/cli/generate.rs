@@ -58,7 +58,7 @@ pub fn run(args: &Args) -> usize {
 
     let walk = std::time::Instant::now();
     let mut reporter = Reporter {
-        args, progress, timings: Vec::new(), divergence: None, dump: super::env::boundary_dump(),
+        args, progress, timings: Vec::new(), divergence: None, dump: dump::requested(),
         stages: prepared.records.len(),
     };
     let generated = prepared.run(&inputs, &opts, &mut reporter);

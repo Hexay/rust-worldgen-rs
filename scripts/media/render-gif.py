@@ -26,8 +26,7 @@ FRAMES = [
     (85, "Roads and rails", "splat"),
     (189, "Final map", "splat"),
 ]
-HOLD_MS, FINAL_MS = 900, 3200
-TICK_MS, MAX_TICKS = 50, 40  # the bar runs at real time, but no stage's run plays longer than 2 s
+TICK_MS, FINAL_MS = 50, 3200
 
 HEIGHT_ENCODE_MAX = 32766.0
 SEA_RAW = HEIGHT_ENCODE_MAX / 2  # TerrainMeta.Position.y = -500 over a 1000 m range: sea level is mid-range
@@ -75,11 +74,7 @@ def load(dir_):
     splat = planes(dir_ / "splat.bin", 8, np.uint8).astype(np.float32)
     res = splat.shape[1]
     height = height[-res:, :res]  # the height grid is res+1: drop the extra north row and east column
-    prefabs = []
-    for line in (dir_ / "prefabs.tsv").read_text().splitlines():
-        category, _id, x, _y, z = line.split("\t")
-        prefabs.append((category, float(x), float(z)))
-    return height, topology, biome, splat, prefabs
+    return height, topology, biome, splat
 
 
 def lambert(height, size):
@@ -108,7 +103,7 @@ def ground(style, height, biome, splat):
 
 
 def render(dir_, style, size):
-    height, topology, biome, splat, prefabs = load(dir_)
+    height, topology, biome, splat = load(dir_)
     rgb = ground(style, height, biome, splat)
     shade = np.clip(SHADE_BIAS + SHADE_GAIN * lambert(height, size)[..., None], 0.4, 1.15)
     rgb = rgb * shade
@@ -120,8 +115,7 @@ def render(dir_, style, size):
     depth = np.clip((SEA_RAW - height) / WATER_DEPTH_RAW, 0, 1)[..., None]
     water = WATER_SHALLOW + (WATER_DEEP - WATER_SHALLOW) * depth
     rgb = np.where(ocean[..., None], water, rgb)
-    image = Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8))
-    return image, prefabs
+    return Image.fromarray((np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8))
 
 
 def font(size, bold=False):
@@ -137,15 +131,6 @@ def font(size, bold=False):
 ACCENT = (214, 72, 48, 255)
 BAND = (16, 20, 22, 205)
 TEXT, MUTED = (245, 242, 235), (190, 196, 196)
-
-
-def mark_monuments(image, monuments, world):
-    px = image.width
-    draw = ImageDraw.Draw(image, "RGBA")
-    for x, z in monuments:
-        cx, cy = (x / world + 0.5) * px, (0.5 - z / world) * px
-        draw.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=ACCENT[:3] + (230,), outline=(250, 245, 230, 230), width=1)
-    return image
 
 
 def chrome(map_image, caption, stage, stages, seconds, progress, world, seed):
@@ -170,30 +155,20 @@ def read_clock(dir_):
     return int(stage), int(total), float(seconds)
 
 
-def ease(t):
-    return t * t * (3 - 2 * t)
-
-
 def animate(shots, world, seed):
-    """Per shot: the previous map stays up while the bar, timer and stage counter run (at real
-    time, clamped) to the shot's boundary; then the new map appears and holds."""
+    """Real time, no pauses: the timer ticks steadily and each map appears once the timer passes
+    its boundary. Only the finished map holds, before the loop restarts."""
     stages, end = shots[-1]["total"], shots[-1]["seconds"]
-    frames, durations = [], []
-    prev = {"map": shots[0]["map"], "caption": shots[0]["caption"], "stage": 0, "seconds": 0.0}
-    for i, shot in enumerate(shots):
-        span = shot["seconds"] - prev["seconds"]
-        steps = max(1, min(round(span * 1000 / TICK_MS), MAX_TICKS))
-        for k in range(1, steps):
-            t = ease(k / steps)
-            seconds = prev["seconds"] + span * t
-            stage = round(prev["stage"] + (shot["stage"] - prev["stage"]) * t)
-            frames.append(chrome(prev["map"], prev["caption"], stage, stages, seconds, seconds / end, world, seed))
-            durations.append(TICK_MS)
-        frames.append(chrome(shot["map"], shot["caption"], shot["stage"], stages, shot["seconds"],
-                             shot["seconds"] / end, world, seed))
-        durations.append(FINAL_MS if i == len(shots) - 1 else HOLD_MS)
-        prev = shot
-    return frames, durations
+    times = [0.0] + [s["seconds"] for s in shots]
+    counts = [0] + [s["stage"] for s in shots]
+    ticks = max(1, round(end * 1000 / TICK_MS))
+    frames = []
+    for k in range(ticks + 1):
+        seconds = end * k / ticks
+        shot = max((s for s in shots if s["seconds"] <= seconds), key=lambda s: s["seconds"], default=shots[0])
+        stage = round(float(np.interp(seconds, times, counts)))
+        frames.append(chrome(shot["map"], shot["caption"], stage, stages, seconds, seconds / end, world, seed))
+    return frames, [TICK_MS] * ticks + [FINAL_MS]
 
 
 def to_palette(frames):
@@ -227,11 +202,9 @@ def main():
         matches = sorted(args.dump.glob(f"{order:03}-*"))
         if not matches:
             sys.exit(f"render-gif: no dump for order {order} in {args.dump}")
-        image, prefabs = render(matches[0], style, args.size)
-        image = image.resize((args.px, args.px), Image.LANCZOS)
-        monuments = [(x, z) for category, x, z in prefabs if category == "Monument"]
+        image = render(matches[0], style, args.size).resize((args.px, args.px), Image.LANCZOS)
         stage, total, seconds = read_clock(matches[0])
-        shots.append({"map": mark_monuments(image, monuments, args.size), "caption": caption,
+        shots.append({"map": image, "caption": caption,
                       "stage": stage, "total": total, "seconds": seconds})
         print(f"  {step}/{len(FRAMES)} {matches[0].name}: {caption}, stage {stage}/{total} at {seconds:.2f}s")
 

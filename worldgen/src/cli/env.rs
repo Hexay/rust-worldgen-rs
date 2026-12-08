@@ -16,7 +16,7 @@ pub trait FromEnv {
     fn from_env(args: &Args) -> Self;
 }
 
-fn string(name: &str) -> Option<String> {
+pub fn string(name: &str) -> Option<String> {
     env::var(name).ok()
 }
 
@@ -24,7 +24,7 @@ fn path(name: &str) -> Option<PathBuf> {
     env::var(name).ok().map(PathBuf::from)
 }
 
-fn os_path(name: &str) -> Option<PathBuf> {
+pub fn os_path(name: &str) -> Option<PathBuf> {
     env::var_os(name).map(PathBuf::from)
 }
 
@@ -108,15 +108,4 @@ impl FromEnv for Debug {
             no_deflate_cache: set("MAPX_NO_DEFLATE_CACHE"),
         }
     }
-}
-
-/// `MAPX_BOUNDARY_DUMP=DIR` with `MAPX_BOUNDARY_ORDERS=3,5,…`: the stage orders `generate` writes
-/// out — see `generate/dump.rs`. Absent unless both are set, since every stage would be gigabytes.
-pub fn boundary_dump() -> Option<(PathBuf, Vec<u32>)> {
-    let dir = os_path("MAPX_BOUNDARY_DUMP")?;
-    let orders: Vec<u32> = string("MAPX_BOUNDARY_ORDERS")?
-        .split(',')
-        .filter_map(|o| o.trim().parse().ok())
-        .collect();
-    (!orders.is_empty()).then_some((dir, orders))
 }
