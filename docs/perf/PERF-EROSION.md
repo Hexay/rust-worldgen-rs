@@ -285,6 +285,9 @@ without `--freeze 10`) and on `4500-1337` with `--freeze 10` — the only run wh
 `3000-31337-erosion`, and `height EXACT` on both world traces. Controls that must fail do:
 `--quirks fma-water` (water diverges at iteration 0) and `--quirks no-ftz` (flux at 70). `task golden`
 with `MAPX_EROSION=gpu` on the feature build: identical — every mapcheck row's `.map` and the chain table.
+Re-verified on 27148878 after 2d3bd2d (int angle index): `--iter-truth` EXACT on both erosion traces,
+`--erosion diff` six arrays EXACT at 1000 (`fma-water` control diverges), mapcheck 10/10 BIT-EXACT;
+4500/1337 min of 3: stage 14.5s → 2.02s, `generate` wall 29.8s → 16.8s (1.77x).
 
 **Time,** 2026-10-27, RTX 4070 Ti SUPER, `--release`, 4500/1337, min of 5. Other agents shared the
 box, so treat these as upper bounds; the device times varied by <0.1%.

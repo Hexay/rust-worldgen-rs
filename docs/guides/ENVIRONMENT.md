@@ -124,6 +124,8 @@ None of these is meant to change a layer. Two change execution rather than outpu
 | `MAPX_WATER_WATCH` | The same for the water half: a `WATER_WATCH` line per watched cell (`stages/proc_objects/water.rs:208`). | `row,col;row,col` | `env.rs:100` | off |
 | `MAPX_RAIL_PROBE` | `GenerateRailLayout` prints a `rail probe:` line per connect attempt and outcome (`stages/rail/layout.rs:49`). | flag | `env.rs:101` | off |
 | `MAPX_HEIGHT_TRACE` | Records every monument `TerrainPlacement` height write (`prefab/terrainplacement/maps.rs:68`) and every `TerrainModifier` height write (`pipeline.rs:29`, process-wide). Written to disk only when `MAPX_STAGE_DUMP` is also set. **Execution:** the monument height stamp runs serially while it is on (`prefab/terrainplacement/monument.rs:51`). | flag | `env.rs:102` | off |
+| `MAPX_BOUNDARY_DUMP` | `generate` writes the walk's layers and a `prefabs.tsv` after each stage listed in `MAPX_BOUNDARY_ORDERS`, as `<order:03>-<Class>/` in the probe's snapshot layout (`cli/generate/dump.rs`). Used by `task media:gif`. | os-path, directory (created) | `env.rs` (`boundary_dump`) | off |
+| `MAPX_BOUNDARY_ORDERS` | The stage orders `MAPX_BOUNDARY_DUMP` writes; required with it, since every stage is ~90 MB at size 3000. | comma-separated orders | `env.rs` (`boundary_dump`) | nothing dumped |
 | `MAPX_NO_DEFLATE_CACHE` | Disables reading and writing `<temp>/mapx-deflate/` (`pipeline.rs:28` → `formats/json/deflate.rs:120`). Set it while hand-editing a dump: the cache is validated on length and mtime, not content. | flag | `env.rs:103` | cache on |
 
 `MAPX_HEIGHT_TRACE` and `MAPX_PROCOBJ_ALPHA` share their names with unrelated probe-side variables

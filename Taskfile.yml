@@ -274,6 +274,11 @@ tasks:
     cmds:
       - bash scripts/map/map.sh {{.SIZE}} {{.SEED}}
 
+  media:gif:
+    desc: 'Render the README generation GIF from stage-boundary dumps — task media:gif [-- SIZE SEED] (default 3000 31337)'
+    cmds:
+      - bash scripts/media/gif.sh {{.CLI_ARGS}}
+
   mapcheck:artefacts:
     desc: 'mapcheck with no trace at all: every row generated from artefacts/<build> — scripts/verify/mapcheck.sh'
     cmds:

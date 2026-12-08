@@ -109,3 +109,14 @@ impl FromEnv for Debug {
         }
     }
 }
+
+/// `MAPX_BOUNDARY_DUMP=DIR` with `MAPX_BOUNDARY_ORDERS=3,5,…`: the stage orders `generate` writes
+/// out — see `generate/dump.rs`. Absent unless both are set, since every stage would be gigabytes.
+pub fn boundary_dump() -> Option<(PathBuf, Vec<u32>)> {
+    let dir = os_path("MAPX_BOUNDARY_DUMP")?;
+    let orders: Vec<u32> = string("MAPX_BOUNDARY_ORDERS")?
+        .split(',')
+        .filter_map(|o| o.trim().parse().ok())
+        .collect();
+    (!orders.is_empty()).then_some((dir, orders))
+}

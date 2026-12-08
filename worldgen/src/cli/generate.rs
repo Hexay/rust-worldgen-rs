@@ -15,6 +15,7 @@ use worldgen::postprocess::PostOps;
 use super::args::Args;
 use super::env::FromEnv;
 
+mod dump;
 mod progress;
 mod settings;
 mod snapshots;
@@ -56,7 +57,10 @@ pub fn run(args: &Args) -> usize {
     println!("  no capture is read: every stage runs from the previous stage's output\n");
 
     let walk = std::time::Instant::now();
-    let mut reporter = Reporter { args, progress, timings: Vec::new(), divergence: None };
+    let mut reporter = Reporter {
+        args, progress, timings: Vec::new(), divergence: None, dump: super::env::boundary_dump(),
+        stages: prepared.records.len(),
+    };
     let generated = prepared.run(&inputs, &opts, &mut reporter);
 
     summarise(&generated.outcomes);
@@ -127,6 +131,8 @@ struct Reporter<'a> {
     // Reported once and then the walk continues: stopping at the first divergence truncates the
     // emitted map, and the schedule ends in a second topology tier.
     divergence: Option<String>,
+    dump: Option<(std::path::PathBuf, Vec<u32>)>,
+    stages: usize,
 }
 
 impl Driver for Reporter<'_> {
@@ -147,6 +153,16 @@ impl Driver for Reporter<'_> {
     fn end(&mut self, record: &Record, outcome: &Outcome, walk: &Walk, took: Duration) {
         self.timings.push((format!("{:>4} {}", record.order, record.class), took));
         report(record, outcome);
+        if let Some((dir, _)) = self.dump.as_ref().filter(|(_, o)| o.contains(&record.order)) {
+            let clock = dump::Clock {
+                stage: self.timings.len(),
+                total: self.stages,
+                elapsed: self.timings.iter().map(|(_, took)| *took).sum(),
+            };
+            if let Err(e) = dump::write(dir, record, walk, &clock) {
+                worldgen::say_err!("    boundary dump: {e}");
+            }
+        }
         if self.args.snapshots.is_some() && self.divergence.is_none() {
             if let Some(first) = snapshots::diverged(self.args, record, &walk.state, &walk.paths) {
                 println!("    FIRST DIVERGENCE: {first}");
