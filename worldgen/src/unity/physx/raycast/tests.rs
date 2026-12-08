@@ -46,7 +46,7 @@ fn a_scaled_cast_reaches_1e_3_past_max_distance() {
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 #[test]
 fn raycast_oracle_is_bit_exact() {
-    let dir = crate::testkit::trace("25675327-raycast-oracle");
+    let dir = crate::testkit::port_trace("raycast-oracle");
     let (tallies, rules) = crate::oracle::rays::score(&dir.join("ray-in.bin"), &dir.join("ray-out.bin")).unwrap();
     for t in &tallies {
         assert!(t.both > 0, "{t:?}");

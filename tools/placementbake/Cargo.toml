@@ -1,4 +1,6 @@
-# Built on its own, never from the worldgen build — see docs/guides/PLACEMENT-BAKE.md.
+# Built on its own, never from the worldgen build. The rustmap-assets path is ABSOLUTE and
+# machine-local on purpose: a relative one resolves to a different depth from a git worktree than
+# from the main checkout, and this repo is worked from worktrees. See docs/guides/PLACEMENT-BAKE.md.
 [package]
 name = "placementbake"
 version = "0.1.0"
@@ -6,7 +8,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-rustmap-assets = { path = "../rustmap-assets" }
+rustmap-assets = { path = "C:/Users/Hexay/rust-map-explorer/viewer/crates/rustmap-assets" }
 lz4_flex = { version = "0.11", default-features = false, features = ["safe-encode", "safe-decode", "std"] }
 texture2ddecoder = "0.1.2"
 

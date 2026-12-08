@@ -221,7 +221,11 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     // Height and water interleave: `AddToWaterMap` reads the ground — see `registration`.
     let (height, water) = match load_prefabs(ctx) {
         Ok((library, rules)) => run_both(ctx, &library, rules.as_deref()),
-        Err(e) => (Err(e), run_rivers(ctx)),
+        Err(e) => {
+            // The stage still claims alpha, so without this line the missing height reads as STALE upstream.
+            crate::say!("  AddToHeightMap: not run, height left as the boundary's — {e}");
+            (Err(e), run_rivers(ctx))
+        }
     };
     let alpha = run_alpha(ctx);
 

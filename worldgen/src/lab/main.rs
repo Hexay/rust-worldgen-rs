@@ -13,6 +13,7 @@ mod common;
 mod cookconvex;
 mod cost;
 mod erosion;
+mod erosion_diff;
 mod heights;
 mod layers;
 mod mapfile;
@@ -21,6 +22,8 @@ mod monuments;
 mod normals;
 mod oracle;
 mod placements;
+mod post;
+mod reuse;
 mod rivers;
 mod samplers;
 mod scorestream;
@@ -47,6 +50,9 @@ fn main() {
             "placements" => placements::run(args),
             "trace" => traceinfo::run(args),
             "cook-convex" => cookconvex::run(args),
+            "reuse" => reuse::run(args),
+            "post" => post::run(args),
+            "post-check" => post::check(args),
             _ => return None,
         })
     })

@@ -179,11 +179,15 @@ fn only_the_first_placement_of_each_monument_is_kept() {
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn the_spawn_transform_is_derivable_from_the_prefab_record() {
-    let dir = crate::testkit::trace("25675327-4500-1337");
-    let spawns = match read(&locate(&dir), 43) {
-        Ok(Some(spawns)) => spawns,
-        other => panic!("no order-43 matrices in {}: {other:?}", dir.display()),
-    };
+    let dir = crate::testkit::port_trace("4500-1337");
+    let records = crate::pipeline::schedule::stage_records(&dir).unwrap_or_else(|why| panic!("{why}"));
+    let mut spawns = Vec::new();
+    for record in records.iter().filter(|r| r.class == "PlaceMonuments") {
+        match read(&locate(&dir), i64::from(record.order)) {
+            Ok(Some(found)) => spawns.extend(found),
+            other => panic!("no PlaceMonuments@{} matrices in {}: {other:?}", record.order, dir.display()),
+        }
+    }
     let added = crate::formats::addprefab::read(&dir).unwrap_or_else(|why| panic!("{why}"));
 
     // Position is exact in every recording, so it is the join key rather than a thing under test.
@@ -216,7 +220,7 @@ fn the_spawn_transform_is_derivable_from_the_prefab_record() {
         }
     }
 
-    eprintln!("derived {matched} of {} order-43 spawn transforms", spawns.len());
+    eprintln!("derived {matched} of {} PlaceMonuments spawn transforms", spawns.len());
     assert!(matched >= 10, "only {matched} of {} spawns joined a prefab record", spawns.len());
     assert!(wrong.is_empty(), "{} of {matched} not derivable:\n{}", wrong.len(), wrong.join("\n"));
 }

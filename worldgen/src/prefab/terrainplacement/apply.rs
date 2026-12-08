@@ -108,7 +108,7 @@ impl<'a> Frame<'a> {
 /// **Not** `Vector2.magnitude`, which `TerrainMap.ApplyFilter` uses: `Mathf.Sqrt` takes a `float`,
 /// so the sum of squares narrows *before* the square root, where `Vector2.magnitude` spells
 /// `(float)Math.Sqrt(x * x + y * y)` and keeps it wide. One rounding apart.
-fn magnitude_2d(v: Vec3) -> f32 {
+pub(super) fn magnitude_2d(v: Vec3) -> f32 {
     let sum = ((v.x as f64 * v.x as f64) + (v.z as f64 * v.z as f64)) as f32;
     (sum as f64).sqrt() as f32
 }

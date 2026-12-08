@@ -130,6 +130,10 @@ param(
     # The game's .map and the stage schedule, nothing else: a new mapcheck world. Moves the .map into
     # the trace and deletes the server identity.
     [switch]$MapOnly,
+    # Custom-settings captures, orthogonal to the profile (docs/guides/CUSTOM-CAPTURES.md): a WorldConfig
+    # JSON passed as +world.configfile, and a mapx-overrides/1 file the probe applies (MAPX_OVERRIDES).
+    [string]$WorldConfig,
+    [string]$Overrides,
     # MAPX_EROSION_TRACE for the default profile; 'hash,dump=0' adds iteration 0's arrays for `--dump-iters 0`.
     [string]$ErosionTrace = 'hash',
     [switch]$Verify,
@@ -545,6 +549,15 @@ if ($CostmapTrace) {
     $profileVars.MAPX_COSTMAP_TRACE = '1'
     $artefacts['costmap-*.bin'] = 'MAPX_COSTMAP_TRACE'
 }
+if ($WorldConfig) {
+    $WorldConfig = (Resolve-Path $WorldConfig).Path
+    $artefacts['worldconfig.json'] = '-WorldConfig'
+}
+if ($Overrides) {
+    $Overrides = (Resolve-Path $Overrides).Path
+    $profileVars.MAPX_OVERRIDES = $Overrides
+    $artefacts['overrides-applied.json'] = 'MAPX_OVERRIDES'
+}
 
 # Set for every profile, and torn down with them in the finally. The probe picks the staging
 # directory, so this is the half of the -Name isolation that lives on the probe's side.
@@ -559,6 +572,9 @@ if ($DryRun) { Write-Host "`ndry run — nothing launched" -ForegroundColor Yell
 
 Write-Host "`nbuilding and deploying probe..." -ForegroundColor DarkGray
 Push-Location $repo
+# The Taskfile resolves the server from RUST_SERVER_DIR, else port-build.env: without this the probe
+# compiles against, and deploys to, the pinned build rather than -ServerDir.
+$env:RUST_SERVER_DIR = $ServerDir
 try { $build = task probe:deploy 2>&1 | Out-String } finally { Pop-Location }
 # The exit code is load-bearing and easy to lose: this shell runs with
 # $PSNativeCommandUseErrorActionPreference off, so a failed `task` does NOT throw despite
@@ -574,9 +590,9 @@ $deployed = Get-ChildItem $harmony -Filter 'MapExplorer.WorldProbe.dll' -ErrorAc
 if (-not $deployed) { Write-Error "probe:deploy reported success but no probe DLL in $harmony"; exit 1 }
 Write-Host ("  probe dll {0:yyyy-MM-dd HH:mm:ss}" -f $deployed.LastWriteTime) -ForegroundColor DarkGray
 
-# Other mods add boot noise; moved aside for the run, restored in `finally`.
+# Talos mods add boot noise and dial a dead socket; moved aside for the run, restored in `finally`.
 $parked = @()
-Get-ChildItem $harmony -Filter '*.dll' -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $deployed.Name } | ForEach-Object {
+Get-ChildItem $harmony -Filter 'Talos.*.dll' -ErrorAction SilentlyContinue | ForEach-Object {
     $to = "$($_.FullName).parked"
     Move-Item $_.FullName $to -Force
     $parked += @{ From = $to; To = $_.FullName }
@@ -600,8 +616,19 @@ try {
         '+server.identity', $identity,
         '+server.seed', "$Seed",
         '+server.worldsize', "$Size",
-        '+server.level', '"Procedural Map"'
+        '+server.level', '"Procedural Map"',
+        # Build 26139947 defaults both ON and uploads every generated .map/map image to Facepunch.
+        '+server.autouploadmap', 'false',
+        '+server.autouploadmapimages', 'false'
     )
+    if ($WorldConfig) {
+        # Resolved against server.rootFolder (server/<identity>). A file, not +world.configstring:
+        # -ArgumentList does not quote JSON.
+        $identityDir = Join-Path $ServerDir "server/$identity"
+        New-Item -ItemType Directory -Force $identityDir | Out-Null
+        Copy-Item $WorldConfig (Join-Path $identityDir 'mapx-worldconfig.json') -Force
+        $arguments += '+world.configfile', 'mapx-worldconfig.json'
+    }
 
     Write-Host "generating (log: $log)..." -ForegroundColor DarkGray
     $server = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $ServerDir -PassThru
@@ -689,7 +716,8 @@ New-Item -ItemType Directory -Force $destination | Out-Null
 Move-Item "$runDir/*" $destination -Force
 Remove-Item $runDir -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "collected into traces/$Name" -ForegroundColor DarkGray
-if ($MapOnly) {
+# A custom capture's .map is its end-to-end oracle (scripts/verify/customcheck.sh).
+if ($MapOnly -or $WorldConfig -or $Overrides) {
     $identityDir = Join-Path $ServerDir "server/$identity"
     # Stop-Process returns before the handles close; the map is still locked until it exits.
     if ($server) { $server.WaitForExit(60000) | Out-Null }
@@ -711,6 +739,7 @@ if ($GjkInput) {
         Set-Content (Join-Path $destination 'gjk-in.sha256') -NoNewline
 }
 if ($oracle) { Copy-Item $oracle.In (Join-Path $destination "$($oracle.Stem)-in.bin") -Force }
+if ($WorldConfig) { Copy-Item $WorldConfig (Join-Path $destination 'worldconfig.json') -Force }
 
 Write-Host "`ncaptured:" -ForegroundColor Cyan
 $missing = 0
@@ -771,6 +800,7 @@ if ($Full) {
                 ForEach-Object { [int]$_.Groups[1].Value })
         }
         Write-Host ("  {0} placer-counters.json row(s)" -f $counterOrders.Count)
+        $scoreUnbound = [bool](Select-String -Path $log -Pattern 'monument score: (anchors not found|.*not patched)' -ErrorAction SilentlyContinue)
 
         foreach ($instance in $instances | Sort-Object Order) {
             $draws = Join-Path $destination ("monument-draws-{0:D3}.bin" -f $instance.Order)
@@ -792,8 +822,14 @@ if ($Full) {
             } else {
                 Write-Host ("  $label {0,10:N0} draws {1,10:N0} scores" -f $d, $s) -ForegroundColor Green
             }
-            if ($s -eq 0) {
-                Write-Host ("  $label EMPTY score stream — MonumentScoreTrace's transpiler anchors did not bind; see the server log for 'monument score:'") -ForegroundColor Yellow
+            # Zero records is legal when no candidate reaches the tier check and passes the distance
+            # gate (placer-counters' checkTierPlacement / tryGetDistanceScore say how many tried); it
+            # is only a probe failure when the transpiler said so.
+            if ($s -eq 0 -and $scoreUnbound) {
+                $missing++
+                Write-Host ("  $label EMPTY score stream — MonumentScoreTrace's anchors did not bind; see the server log for 'monument score:'") -ForegroundColor Red
+            } elseif ($s -eq 0 -and $d -gt 0) {
+                Write-Host ("  $label no score records — no candidate passed tier + distance gates (legal; see placer-counters)") -ForegroundColor DarkGray
             }
         }
 
@@ -806,7 +842,8 @@ if ($Full) {
         $monumentsPath = Join-Path $destination 'monuments.json'
         if (Test-Path $monumentsPath) {
             $mb = (Get-Item $monumentsPath).Length / 1MB
-            $captured = @(Select-String -Path $monumentsPath -Pattern '"terrainAnchors": \[' -SimpleMatch).Count
+            # -SimpleMatch: no regex escape — a `\[` here matched nothing and reported every capture as rule-less.
+            $captured = @(Select-String -Path $monumentsPath -Pattern '"terrainAnchors": [' -SimpleMatch).Count
             $uncaptured = @(Select-String -Path $monumentsPath -Pattern '"terrainAnchors": null' -SimpleMatch).Count
             if ($captured -eq 0) {
                 $missing++
@@ -818,6 +855,17 @@ if ($Full) {
             }
         }
     }
+}
+
+$uploads = @(Select-String -Path $log -Pattern 'uploaded to backend' -SimpleMatch -ErrorAction SilentlyContinue)
+if ($uploads) {
+    $missing++
+    $uploads | ForEach-Object { Write-Host "  UPLOADED: $($_.Line)" -ForegroundColor Red }
+}
+
+if ($WorldConfig -or $Overrides) {
+    & "$PSScriptRoot/custom-audit.ps1" -Trace $destination -WorldConfig $WorldConfig -Overrides $Overrides
+    $missing += $LASTEXITCODE
 }
 
 $size = (Get-ChildItem $destination -Recurse -File | Measure-Object Length -Sum).Sum / 1MB

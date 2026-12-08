@@ -89,16 +89,22 @@ pub(crate) fn try_filter_mode(value: Option<&Value>) -> Result<i32, String> {
 }
 
 /// The folder's `Prefab.Load` array, in dump order, with each record repeated `count` times —
-/// `GetRandom` indexes this, so a missing duplicate shifts every later draw's meaning.
-pub(crate) fn load_prefabs(rules: &Path, folder: &str) -> Result<Vec<Prefab>, String> {
+/// `GetRandom` indexes this, so a missing duplicate shifts every later draw's meaning. Empty when
+/// `config`'s prefab filter removes every member.
+pub(crate) fn load_prefabs(
+    rules: &Path,
+    folder: &str,
+    config: &crate::runtime::config::WorldConfig,
+) -> Result<Vec<Prefab>, String> {
     crate::say!("  rules  {}", rules.display());
     let loaded_from = format!("assets/bundled/prefabs/autospawn/{folder}/");
     let dumped = slice::records(rules, &slice::folder_needle(&loaded_from))?;
-    let loaded: Vec<&MonumentPrefab> =
+    let mut loaded: Vec<&MonumentPrefab> =
         dumped.iter().filter(|p| p.loaded_from == loaded_from).collect();
     if loaded.is_empty() {
         return Err(format!("{}: no prefab loaded from {loaded_from}", rules.display()));
     }
+    loaded.retain(|p| config.allows(folder, &p.name));
     // An uncaptured rule set reads as "no rules" and would place far too much, silently.
     if let Some(prefab) = loaded.iter().find(|p| !p.rules_captured) {
         return Err(format!("{}: rules were not captured", prefab.name));

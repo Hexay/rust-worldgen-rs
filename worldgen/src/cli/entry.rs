@@ -6,7 +6,7 @@ use super::args::{self, Args};
 use super::env::FromEnv;
 
 /// The exit code for a run that could not start or finish, kept outside the failure counts.
-const COULD_NOT_RUN: i32 = 255;
+pub const COULD_NOT_RUN: i32 = 255;
 
 pub fn fail(message: &str) -> ! {
     eprintln!("{message}");

@@ -3,7 +3,8 @@
 > **Read this as history.** The shares and timings below are the game's, from a build-286 capture,
 > and the port's own costs have since changed: `PlaceCliffsUniform` now runs its searches ahead in
 > parallel batches and confirms them serially (0.6 s and 1.6 s for the two stages at 4500), and
-> `PlaceDecorUniform` draws and probes in parallel. The section
+> `PlaceDecorUniform` draws and probes in parallel. Current numbers:
+> [the 2026-10-03 perf pass](../../claude_docs/research/2026-10-03-perf/README.md). The section
 > headed "The site loop is NOT parallel" describes the game's loop, not the port's.
 
 39% of a size-4500 generation. Written as the scouting pass — what the four classes do, why they cost
@@ -11,9 +12,8 @@ what they cost, what a port can and cannot parallelise, and what has to be captu
 can be scored. **All four classes are now ported and exact**; the sections below carry their own
 "superseded" notes where an earlier reading was wrong. See docs/history/PORT-STATUS.md §B for the count.
 
-Read from ILSpy 9.0 output of `RustDedicated_Data/Managed/Assembly-CSharp.dll` (build 286). Short
-excerpts are verbatim; larger bodies are described in prose and pinned by hash to the decompiled
-member, with the port's Rust as the statement of exact arithmetic. Field values are from `traces/4500-1337/stages.jsonl` — **not** from the decompiled
+Bodies quoted below are ILSpy 9.0 output from `RustDedicated_Data/Managed/Assembly-CSharp.dll`
+(build 286). Field values are from `traces/4500-1337/stages.jsonl` — **not** from the decompiled
 defaults, which are wrong for every stage that matters (`ObjectDistance` defaults to `10` in the
 class and is `1.5` in the scene).
 
@@ -35,28 +35,35 @@ stages cost more than erosion does**, and no one has read them until now.
 
 ## Why they are expensive
 
-`PlaceCliffsUniform.Process` is a grid scatter run at eight resolutions, an integer level halving
-`128, 64, … 1`, with a spacing of `ObjectDistance` times the level.
+`PlaceCliffsUniform.Process` is a grid scatter run at eight resolutions, `num3` stepping
+`128, 64, … 1`, with a spacing of `ObjectDistance * num3`:
 
-<!-- spec: Assembly-CSharp/PlaceCliffsUniform#Process @ 37a2cf790076 -->
-Each level walks the whole terrain rectangle (`TerrainMeta.Position` to `Position + Size`) in
-float accumulators, rows along z outside and columns along x inside, both restarting from the
-terrain origin at every level. Per site, in this order:
+<!-- spec: Assembly-CSharp/PlaceCliffsUniform -->
+```csharp
+for (int num3 = 128; num3 > 0; num3 /= 2)
+{
+	float num4 = ObjectDistance * (float)num3;
+	for (float num5 = z; num5 < num2; num5 += num4)
+	{
+		for (float num6 = x; num6 < num; num6 += num4)
+		{
+			float x2 = num6 + SeedRandom.Range(ref seed, 0f - ObjectDithering, ObjectDithering);
+			float z2 = num5 + SeedRandom.Range(ref seed, 0f - ObjectDithering, ObjectDithering);
+			float normX = TerrainMeta.NormalizeX(x2);
+			float normZ = TerrainMeta.NormalizeZ(z2);
+			float num7 = SeedRandom.Value(ref seed);
+			array.BubbleSort();
+			if ((FilterMode & SpawnFilterMode.PivotPoint) != 0)
+			{
+				float factor = Filter.GetFactor(normX, normZ);
+				if (factor * factor < num7)
+				{
+					continue;
+				}
+			}
+```
 
-1. Two `SeedRandom.Range` draws in `±ObjectDithering` — x first, then z — added to the grid point.
-2. The dithered point is normalised with `TerrainMeta.NormalizeX` / `NormalizeZ`.
-3. One `SeedRandom.Value` draw, the pivot roll.
-4. The prefab array is `BubbleSort`ed — at every site, ahead of the filter, whether or not
-   anything was placed since the last one.
-5. Only if `FilterMode` has `SpawnFilterMode.PivotPoint`: `Filter.GetFactor` at the normalised
-   point, and the site is skipped when the factor squared is below the roll.
-6. `GetHeight` once for the site, then the placement attempt per prefab in sorted order.
-
-All three draws happen before any test, so every site consumes exactly three whatever becomes of
-it. The grid, the draws and the sort are `Grid`, `draw` and `Walk::visit` in
-`worldgen/src/stages/cliffs_uniform/walk.rs`; the float narrowing of the accumulators and the
-width of the squared-factor compare are `narrow` and `pivot_rejects` in
-`worldgen/src/stagekit/placer.rs`.
+and then, per prefab, `GetHeight` and the placement attempt.
 
 The finest level dominates the count, and the geometric series adds a third:
 

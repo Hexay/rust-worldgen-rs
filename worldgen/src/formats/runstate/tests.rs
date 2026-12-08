@@ -44,6 +44,23 @@ fn a_different_build_is_a_different_world() {
 }
 
 #[test]
+fn a_custom_capture_is_its_own_world() {
+    let root = dir("custom");
+    let custom = |config: &str| {
+        format!(r#"{{"seed":12345,"salt":1,"size":1000,"seedIdentifier":"abc_287_run","config":{config},"overrides":null,"custom":true}}"#)
+    };
+    write(&root.join("vanilla/world.json"), &world(12345, 1000, "run"));
+    write(&root.join("a/world.json"), &custom(r#"{"Rivers":false}"#));
+    write(&root.join("b/world.json"), &custom(r#"{"Rivers":false}"#));
+    write(&root.join("c/world.json"), &custom(r#"{"Rivers":true}"#));
+    let v = |name: &str| vintage(&root.join(name)).unwrap();
+    assert_ne!(v("vanilla"), v("a"));
+    assert_eq!(v("a"), v("b"));
+    assert_ne!(v("a"), v("c"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn asset_dumps_of_the_traces_procgen_sort_first_and_keep_name_order() {
     let root = dir("samebuild");
     let ident = |procgen: u32| format!(r#"{{"seed":1,"salt":1,"size":1000,"seedIdentifier":"abc_{procgen}_run"}}"#);

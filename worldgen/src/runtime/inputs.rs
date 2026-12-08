@@ -45,6 +45,11 @@ pub struct Inputs {
     pub dll: String,
     pub bakes: Bakes,
     pub rules: Rules,
+    /// `World.Config` for this run: `generate`'s `--custom`/`--world-config`, or the capture's
+    /// recorded `config` under `chain` and `stage`. Vanilla by default.
+    pub config: crate::runtime::config::WorldConfig,
+    /// `generate --overrides`, or the stage-field rules `--custom` translates to. Empty by default.
+    pub overrides: crate::runtime::overrides::Overrides,
 }
 
 impl Inputs {

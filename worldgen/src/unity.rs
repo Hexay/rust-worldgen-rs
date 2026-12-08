@@ -136,6 +136,15 @@ impl Vec3 {
         v3(lerp(self.x, other.x, t), lerp(self.y, other.y, t), lerp(self.z, other.z, t))
     }
 
+    /// `Vector3.LerpUnclamped` — [`Vec3::lerp`] without the clamp.
+    pub(crate) fn lerp_unclamped(self, other: Vec3, t: f32) -> Vec3 {
+        v3(
+            lerp_unclamped(self.x, other.x, t),
+            lerp_unclamped(self.y, other.y, t),
+            lerp_unclamped(self.z, other.z, t),
+        )
+    }
+
     pub(crate) fn distance(self, other: Vec3) -> f32 {
         (self - other).magnitude()
     }

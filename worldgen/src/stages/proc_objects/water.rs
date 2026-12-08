@@ -1,12 +1,39 @@
 //! `AddToWaterMap.Process` — the water and topology half of `ProcessProceduralObjects`.
 //!
-//! <!-- spec: Assembly-CSharp/AddToWaterMap#Process @ 379cf393482d -->
-//!
-//! For every water-map cell under the collider's world AABB the method finds a water height — a
-//! downward raycast against the collider, or the box top when the raycast is skipped — and writes it
-//! where it beats the stored one. Each cell passes its gates in a fixed order: ray miss, then water
-//! below ground, then the topology stamp, then the Lake gate, then the write. So a Lake cell that
-//! fails its gate has already had its topology stamped, and a cell under the ground gets neither.
+//! <!-- spec: Assembly-CSharp/AddToWaterMap#Process -->
+//! ```csharp
+//! WaterBody component = GetComponent<WaterBody>();
+//! Collider component2 = GetComponent<Collider>();
+//! Bounds bounds = component2.bounds;
+//! int mask = ((component != null) ? component.GetTopologyMask() : 0);
+//! float num = TerrainMeta.NormalizeY(bounds.max.y);
+//! int num2 = TerrainMeta.WaterMap.Index(TerrainMeta.NormalizeX(bounds.min.x));
+//! int num3 = TerrainMeta.WaterMap.Index(TerrainMeta.NormalizeZ(bounds.max.x));
+//! int num4 = TerrainMeta.WaterMap.Index(TerrainMeta.NormalizeX(bounds.min.z));
+//! int num5 = TerrainMeta.WaterMap.Index(TerrainMeta.NormalizeZ(bounds.max.z));
+//! bool flag = component2 is BoxCollider && base.transform.rotation == Quaternion.identity;
+//! for (int i = num4; i <= num5; i++) {
+//!     float normZ = TerrainMeta.WaterMap.Coordinate(i);
+//!     for (int j = num2; j <= num3; j++) {
+//!         float normX = TerrainMeta.WaterMap.Coordinate(j);
+//!         Vector3 origin = new Vector3(TerrainMeta.DenormalizeX(normX), bounds.max.y + 1f,
+//!                                      TerrainMeta.DenormalizeZ(normZ));
+//!         if (!flag) {
+//!             Ray ray = new Ray(origin, Vector3.down);
+//!             if (!component2.Raycast(ray, out var hitInfo, bounds.size.y + 1f + 1f)) continue;
+//!             num = TerrainMeta.NormalizeY(hitInfo.point.y);
+//!         }
+//!         float height = TerrainMeta.HeightMap.GetHeight01(normX, normZ);
+//!         if (num < height - TerrainMeta.OneOverSize.z) continue;
+//!         if (component != null) {
+//!             if (automaticallyAddTerrainTopology) TerrainMeta.TopologyMap.AddTopology(normX, normZ, mask);
+//!             if (component.Type == WaterBodyType.Lake
+//!                 && !TerrainMeta.TopologyMap.GetTopology(normX, normZ, 196608)) continue;
+//!         }
+//!         if (!(TerrainMeta.WaterMap.GetHeight01(j, i) >= num)) TerrainMeta.WaterMap.SetHeight(j, i, num);
+//!     }
+//! }
+//! ```
 //!
 //! Two families run it: the chunks `GenerateRiverMeshes` builds (`ctx.procedural`, `Kind::Water`) and
 //! the `AddToWaterMap`s baked prefabs carry — lakes, swamps, oases, monument pools — placed exactly as
@@ -14,16 +41,14 @@
 //!
 //! # Things here that are not the height half's spellings
 //!
-//! **The loop bounds mix their axes.** The upper X index is `NormalizeZ(bounds.max.x)` and the lower
-//! Z index is `NormalizeX(bounds.min.z)`. Harmless only because a Rust map is square; transcribed
-//! literally.
+//! **The loop bounds mix their axes.** `num3` is `NormalizeZ(bounds.max.x)` and `num4` is
+//! `NormalizeX(bounds.min.z)`. Harmless only because a Rust map is square; transcribed literally.
 //!
 //! **The ray starts a metre above the box and travels two metres further** — `bounds.max.y + 1f`
 //! over `bounds.size.y + 1f + 1f`.
 //!
-//! **The water height is one local for the whole object.** It is set to the box's top before the
-//! loop and only reassigned on a hit, so for a box collider at identity rotation — where the raycast
-//! is skipped — every cell uses the box's top.
+//! **`num` survives a miss.** It is assigned before the loop and only reassigned on a hit, so for a
+//! box collider at identity rotation — where the raycast is skipped — every cell uses the box's top.
 //!
 //! **The ground test samples bilinearly** — `GetHeight01(normX, normZ)`, the float overload — and its
 //! subtraction is an unstored Mono temporary, so it is evaluated wide.
@@ -35,9 +60,9 @@
 //! # Oracle
 //!
 //! `probe/ProceduralWaterTrace.cs` (`probe-run -ProcObj`) captures every object's mesh, pose,
-//! origins and hits; see `capture_tests`. Every object is bit-exact there, including the convex
+//! origins and hits. Every object was bit-exact against the build-288 capture, including the convex
 //! `MeshCollider`s (lake and toxic cylinders), which raycast a cooked hull's planes — see
-//! `physx::convex`.
+//! `physx::convex`. Its tests were retired with that capture; recover them from git history.
 
 use crate::formats::bake::height_maps::{Library, WaterObject};
 use crate::unity::physx::{self, Object};
@@ -51,9 +76,6 @@ use super::trigrid::TriGrid;
 
 mod cast;
 use cast::{cast_cells, Rays};
-
-#[cfg(all(test, feature = "oracle"))]
-mod capture_tests;
 
 #[derive(Default)]
 pub(crate) struct Report {

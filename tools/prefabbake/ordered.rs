@@ -95,6 +95,9 @@ pub struct Connect {
     /// Index into [`Parts::monuments`] of the nearest non-root `MonumentInfo` at or above this
     /// connect. See [`ChildMonument`].
     monument: Option<usize>,
+    /// The levels `local` flattens, as on [`GridInfo::chain`]: `transform.position` of a connect
+    /// under `intersection-bb*`'s rotated parents differs from `local`'s decomposition by an ulp.
+    chain: Vec<[f32; 10]>,
 }
 
 /// A `MonumentInfo` BELOW the prefab root.
@@ -111,6 +114,17 @@ pub struct ChildMonument {
     type_value: i64,
     center: [f32; 3],
     /// `Bounds.size` — doubled from the serialized `m_Extent`, as for [`Volume`].
+    size: [f32; 3],
+}
+
+/// A `DungeonGridBlocker` (27148878+). `GenerateDungeonGrid` closes every grid cell its
+/// `GetBounds()` OBB touches in 2D; the consumer walks `chain` from the placed root for the
+/// transform's position, rotation and lossy scale.
+pub struct GridBlocker {
+    go_name: String,
+    chain: Vec<[f32; 10]>,
+    center: [f32; 3],
+    /// `Bounds.size`, doubled from the serialized `m_Extent`.
     size: [f32; 3],
 }
 
@@ -378,6 +392,7 @@ pub struct Parts {
     /// [`Parts::grid_infos`]. Four exist in `assetscenes.bundle`.
     pub base_infos: Vec<GridInfo>,
     pub monuments: Vec<ChildMonument>,
+    pub blockers: Vec<GridBlocker>,
     pub prevent: Vec<PreventBuilding>,
     pub base_links: Vec<BaseLink>,
     pub height_maps: Vec<HeightMap>,
@@ -714,6 +729,18 @@ pub fn walk(
                         size: [extent[0] * 2.0, extent[1] * 2.0, extent[2] * 2.0],
                     });
                 }
+                // `DungeonGridBlocker.Awake` registers it, so only an active one is seen by
+                // `GenerateDungeonGrid`; `GetBounds` reads its world transform and serialized `bounds`.
+                "DungeonGridBlocker" if active => {
+                    let bounds = cv.get("bounds");
+                    let extent = xyz(bounds.and_then(|b| b.get("m_Extent")));
+                    parts.blockers.push(GridBlocker {
+                        go_name: go_name.clone(),
+                        chain: chain_here.clone(),
+                        center: xyz(bounds.and_then(|b| b.get("m_Center"))),
+                        size: [extent[0] * 2.0, extent[1] * 2.0, extent[2] * 2.0],
+                    });
+                }
                 "AddToHeightMap" if active => parts.height_maps.push(HeightMap {
                     go_name: go_name.clone(),
                     local: here,
@@ -801,6 +828,7 @@ pub fn walk(
                     anchor: anchor_here,
                     base_anchor: base_anchor_here,
                     monument: monument_here,
+                    chain: chain_here.clone(),
                 }),
                 _ => {}
             }
@@ -1213,6 +1241,7 @@ pub fn render_connects(prefabs: &[(String, Parts)]) -> String {
                 || !p.grid_infos.is_empty()
                 || !p.monuments.is_empty()
                 || !p.prevent.is_empty()
+                || !p.blockers.is_empty()
         })
         .collect();
     let index = |i: Option<usize>| i.map(|a| a.to_string()).unwrap_or_else(|| "null".into());
@@ -1247,19 +1276,32 @@ pub fn render_connects(prefabs: &[(String, Parts)]) -> String {
             })
             .collect::<Vec<_>>()
             .join(", ");
+        let blockers = parts
+            .blockers
+            .iter()
+            .map(|b| {
+                format!(
+                    "{{\"name\":{:?},\"center\":{:?},\"size\":{:?},\"chain\":{:?}}}",
+                    b.go_name, b.center, b.size, b.chain
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         s.push_str(&format!(
             "    {{\n      \"name\": {name:?},\n      \"entrances\": [{entrances}],\n      \
-             \"monuments\": [{monuments}],\n      \"prevent\": [{prevent}],\n      \"connects\": [\n"
+             \"monuments\": [{monuments}],\n      \"prevent\": [{prevent}],\n      \
+             \"blockers\": [{blockers}],\n      \"connects\": [\n"
         ));
         for (j, c) in parts.connects.iter().enumerate() {
             let m = c.local.iter().map(|f| format!("{f:?}")).collect::<Vec<_>>().join(", ");
             s.push_str(&format!(
-                "        {{\"name\":{:?},\"type\":{},\"anchor\":{},\"baseAnchor\":{},\"monument\":{},\"local\":[{m}]}}{}\n",
+                "        {{\"name\":{:?},\"type\":{},\"anchor\":{},\"baseAnchor\":{},\"monument\":{},\"local\":[{m}],\"chain\":{:?}}}{}\n",
                 c.go_name,
                 c.type_value,
                 index(c.anchor),
                 index(c.base_anchor),
                 index(c.monument),
+                c.chain,
                 if j + 1 == parts.connects.len() { "" } else { "," }
             ));
         }

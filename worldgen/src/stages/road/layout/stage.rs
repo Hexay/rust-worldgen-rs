@@ -19,11 +19,19 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let cells = ctx.terrain.splat_len();
     let mut placement = ctx.input.placement.clone().unwrap_or_else(|| vec![false; cells]);
 
-    let monuments = connects::read(ctx)?;
     let (prior, chains) = prior_roads(ctx)?;
 
-    let (roads, new_chains) =
-        generate(&sampler, &placement, ctx.seed, &road_type, &monuments, prior.len(), &chains);
+    let config = &ctx.inputs.config;
+    let enabled = match road_type.as_str() {
+        "Trail" => config.trails,
+        _ => config.side_roads,
+    };
+    let (roads, new_chains) = if enabled {
+        let monuments = connects::read(ctx)?;
+        generate(&sampler, &placement, ctx.seed, &road_type, &monuments, prior.len(), &chains)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     for road in &roads {
         road.adjust_placement_map(20.0, ctx.terrain, slerp::Model::default(), &mut placement);
     }

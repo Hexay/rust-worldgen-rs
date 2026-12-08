@@ -1,0 +1,9 @@
+{
+  "format": "mapx-overrides/1",
+  "prefabs": [
+    { "path": "monument/fishing_village/", "component": "TerrainFilter", "set": { "CheckTopologyRadius": 8 } }
+  ],
+  "statics": [
+    { "after": "TerrainMeta:Init", "type": "TerrainMeta", "set": { "BiomeAxisAngle": 90, "LootAxisAngle": 270 } }
+  ]
+}

@@ -15,6 +15,9 @@ use crate::stagekit::{StageCtx, StageOut};
 use crate::stages::river::layout;
 
 pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
+    if !ctx.inputs.config.rivers {
+        return Ok(StageOut { paths: vec![("River", Vec::new())], ..StageOut::default() });
+    }
     let native = RustNative::load(ctx.dll)?;
     // `Noise.SimplexUnsigned(x)` — the game's own 1D simplex, remapped to [0.5, 1.5]. The river
     // width sampler bottoms out in it, and it is x86-64 rather than IL, so it is called rather
@@ -22,6 +25,9 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let noise = crate::stagekit::terrain_carve::simplex_unsigned(&native);
     let sampler = ctx.input.sampler(slerp::Model::default(), true);
 
-    let generated = layout::generate(&sampler, &noise);
-    Ok(StageOut { paths: vec![("River", generated.rivers)], ..StageOut::default() })
+    let mut rivers = layout::generate(&sampler, &noise).rivers;
+    if let Some(width) = ctx.inputs.overrides.river_width() {
+        rivers.iter_mut().for_each(|river| river.width = width);
+    }
+    Ok(StageOut { paths: vec![("River", rivers)], ..StageOut::default() })
 }

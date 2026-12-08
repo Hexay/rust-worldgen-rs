@@ -9,13 +9,23 @@ use worldgen::terrain;
 #[path = "args/usage.rs"]
 mod usage;
 use usage::{LAB_USAGE_HEAD, LAB_USAGE_MAPFILE, LAB_USAGE_TAIL, MAIN_USAGE, SHARED_NOTES};
+#[path = "args/search.rs"]
+mod search;
+#[allow(unused_imports)] // worldgen-lab reads SearchArgs only
+pub use search::{SearchArgs, Seeds};
+#[path = "args/config.rs"]
+mod config;
+pub use config::ConfigArgs;
+#[path = "args/post.rs"]
+mod post;
+pub use post::PostArgs;
 
 pub fn main_usage() -> String {
-    format!("{MAIN_USAGE}\n\n{SHARED_NOTES}")
+    format!("{MAIN_USAGE}\n\n{}\n\n{}\n\n{SHARED_NOTES}", config::CONFIG_USAGE, search::SEARCH_USAGE)
 }
 
 pub fn lab_usage() -> String {
-    format!("{LAB_USAGE_HEAD}\n\n{LAB_USAGE_MAPFILE}\n\n{SHARED_NOTES}\n\n{LAB_USAGE_TAIL}")
+    format!("{LAB_USAGE_HEAD}\n\n{LAB_USAGE_MAPFILE}\n\n{}\n\n{SHARED_NOTES}\n\n{LAB_USAGE_TAIL}", post::POST_USAGE)
 }
 
 pub struct Args {
@@ -53,6 +63,9 @@ pub struct Args {
     pub activity: bool,
     /// Stop simulating cells this many metres under the ocean — see `stages::erosion::Input::freeze`.
     pub freeze: Option<f32>,
+    /// `--erosion cpu|gpu|diff`; defaults to `MAPX_EROSION`. `diff` runs `erosion` on both.
+    pub erosion: stages::erosion::Backend,
+    pub erosion_diff: bool,
     /// Report the declared per-array footprint, and reconcile it against the tracking allocator
     /// when built with `--features memprofile`.
     pub mem: bool,
@@ -89,12 +102,16 @@ pub struct Args {
     pub partial: bool,
     /// `generate` only: the `.map`'s `timestamp_ms`, which no seed determines. Zero when unset.
     pub timestamp: Option<i64>,
+    pub search: SearchArgs,
+    pub config: ConfigArgs,
+    pub post: PostArgs,
 }
 
 /// `gjk` constructs its boxes rather than sampling a world, so it has no world size to speak of;
 /// `mapfile` and `placements` read a file that carries its own, and `trace` only asks which files a
-/// capture contains.
-const SIZELESS: [&str; 6] = ["gjk", "raycast", "mapfile", "placements", "trace", "cook-convex"];
+/// capture contains. `doctor` checks a size only when given one.
+const SIZELESS: [&str; 9] =
+    ["gjk", "raycast", "mapfile", "placements", "trace", "cook-convex", "doctor", "post", "post-check"];
 
 /// Commands whose usage line already lists `--seed N` as mandatory. Enforced rather than defaulted
 /// because the world seed reaches `decor::apply` through a position-derived stream: omit it and the
@@ -128,6 +145,8 @@ pub fn parse(command: &str, mut raw: impl Iterator<Item = String>) -> Result<Arg
     let mut domains = false;
     let mut activity = false;
     let mut freeze = None;
+    let mut erosion = stages::erosion::Backend::from_env();
+    let mut erosion_diff = false;
     let mut mem = false;
     let mut bandwidth = false;
     let mut profile_save = None;
@@ -141,6 +160,9 @@ pub fn parse(command: &str, mut raw: impl Iterator<Item = String>) -> Result<Arg
     let mut snapshots = None;
     let mut partial = false;
     let mut timestamp = None;
+    let mut search = SearchArgs::default();
+    let mut config = ConfigArgs::default();
+    let mut post = PostArgs::default();
 
     while let Some(flag) = raw.next() {
         let mut value = || raw.next().ok_or(format!("{flag} needs a value"));
@@ -190,6 +212,13 @@ pub fn parse(command: &str, mut raw: impl Iterator<Item = String>) -> Result<Arg
             "--freeze" => {
                 freeze = Some(value()?.parse().map_err(|_| "--freeze must be a depth in metres")?)
             }
+            "--erosion" => match value()?.as_str() {
+                "diff" => erosion_diff = true,
+                name => {
+                    erosion = stages::erosion::Backend::parse(name)
+                        .ok_or(format!("--erosion {name}: want cpu|gpu|diff"))?
+                }
+            },
             "--mem" => mem = true,
             "--bandwidth" => {
                 profile = true;
@@ -213,19 +242,27 @@ pub fn parse(command: &str, mut raw: impl Iterator<Item = String>) -> Result<Arg
                 trig = Trig::parse(&name)
                     .ok_or(format!("--trig {name} is not double|single|burst|burst-fused"))?;
             }
-            other => return Err(format!("unknown flag {other}")),
+            other => {
+                if !search.take(other, &mut value)?
+                    && !config.take(other, &mut value)?
+                    && !post.take(other, &mut value)?
+                {
+                    return Err(format!("unknown flag {other}"));
+                }
+            }
         }
     }
+    config.check(command)?;
 
     Ok(Args {
         seed: match seed {
             Some(seed) => seed,
-            None if !SEEDED.contains(&command) => 0,
+            None if !SEEDED.contains(&command) || config.validate_only => 0,
             None => return Err("--seed is required".to_string()),
         },
         size: match size {
             Some(size) => size,
-            None if SIZELESS.contains(&command) => 0,
+            None if SIZELESS.contains(&command) || config.validate_only => 0,
             None => return Err("--size is required".to_string()),
         },
         position_y,
@@ -251,6 +288,8 @@ pub fn parse(command: &str, mut raw: impl Iterator<Item = String>) -> Result<Arg
         domains,
         activity,
         freeze,
+        erosion,
+        erosion_diff,
         mem,
         bandwidth,
         profile_save,
@@ -264,5 +303,8 @@ pub fn parse(command: &str, mut raw: impl Iterator<Item = String>) -> Result<Arg
         snapshots,
         partial,
         timestamp,
+        search,
+        config,
+        post,
     })
 }

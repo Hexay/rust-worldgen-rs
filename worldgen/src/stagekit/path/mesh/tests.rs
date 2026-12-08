@@ -139,7 +139,7 @@ fn round_vertices_quantises_the_relative_position() {
     let templates = [template(5.0)];
     let context = flat_context();
     let sampler = context.sampler(crate::unity::slerp::Model::default(), true);
-    let options = Options { scale_width_with_length: false, round_vertices: 4 };
+    let options = Options { scale_width_with_length: false, round_vertices: 4, pivot_aligned: false };
     let out = create(&list, &templates, 0, &sampler, false, false, false, options, &|_| 0.0);
     for vertex in &out[0].vertices {
         for component in [vertex.x, vertex.y, vertex.z] {
@@ -165,7 +165,7 @@ fn scale_width_with_length_changes_the_geometry() {
         false,
         false,
         false,
-        Options { scale_width_with_length: true, round_vertices: 0 },
+        Options { scale_width_with_length: true, round_vertices: 0, pivot_aligned: false },
         &|_| 0.0,
     );
     // Compared across the whole chunk, not at vertex 0. At distance 0 on a 100 m path `growth` is

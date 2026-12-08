@@ -10,6 +10,7 @@
 use std::path::Path;
 
 use crate::formats::json::{self, Value};
+use crate::unity::gjk::{Bounds, Obb};
 use crate::unity::quat::Quat;
 use crate::unity::Vec3;
 
@@ -33,6 +34,23 @@ pub(crate) struct Entrance {
     pub(crate) link: GridLink,
 }
 
+/// One `DungeonGridBlocker` on `TerrainMeta.Path.DungeonGridBlockers` (new in 27148878), holding
+/// exactly what its `GetBounds()` reads.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Blocker {
+    pub(crate) position: Vec3,
+    pub(crate) rotation: Quat,
+    pub(crate) lossy_scale: Vec3,
+    pub(crate) bounds: Bounds,
+}
+
+impl Blocker {
+    /// `new OBB(transform.position, transform.lossyScale, transform.rotation, bounds)`.
+    pub(crate) fn obb(&self) -> Obb {
+        Obb::new(self.position, self.lossy_scale, self.rotation, self.bounds)
+    }
+}
+
 pub(crate) struct Run {
     pub(crate) tunnel_folder: String,
     pub(crate) station_folder: String,
@@ -40,6 +58,7 @@ pub(crate) struct Run {
     pub(crate) transition_folder: String,
     pub(crate) link_folder: String,
     pub(crate) entrances: Vec<Entrance>,
+    pub(crate) blockers: Vec<Blocker>,
 }
 
 pub(crate) fn read_run(path: &Path) -> Result<Run, String> {
@@ -65,6 +84,27 @@ pub(crate) fn read_run(path: &Path) -> Result<Run, String> {
             .iter()
             .map(entrance)
             .collect::<Result<_, _>>()?,
+        // Absent before 27148878, which had no DungeonGridBlocker — empty is that build's answer.
+        blockers: entry
+            .get("blockers")
+            .map(Value::array)
+            .unwrap_or_default()
+            .iter()
+            .map(blocker)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+fn blocker(entry: &Value) -> Result<Blocker, String> {
+    let missing = |what: &str| format!("a dungeon.json blocker has no {what}");
+    Ok(Blocker {
+        position: vec3(entry.get("position")).ok_or_else(|| missing("position"))?,
+        rotation: quaternion(entry.get("rotation")).ok_or_else(|| missing("rotation"))?,
+        lossy_scale: vec3(entry.get("lossyScale")).ok_or_else(|| missing("lossyScale"))?,
+        bounds: Bounds::from_size(
+            vec3(entry.get("boundsCenter")).ok_or_else(|| missing("boundsCenter"))?,
+            vec3(entry.get("boundsSize")).ok_or_else(|| missing("boundsSize"))?,
+        ),
     })
 }
 

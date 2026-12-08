@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 mod deflate;
 mod parser;
 pub(crate) mod raw_bits;
+mod write;
+pub use write::{object, quote};
 
 #[cfg(test)]
 pub(crate) use deflate::deflate;

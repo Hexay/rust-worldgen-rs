@@ -313,6 +313,11 @@ it**; re-test the knobs you dismissed once a sharper oracle exists.
 | store to a `float` field | `result.x = a.x + (b.x - a.x) * t;` in `Vector3.Lerp` |
 | argument to a `float` parameter | `normalized.Rotate(sin * inv * 60f)` |
 | the `return` of a float-returning method | `Mathf.Lerp`, which has no locals at all |
+| the getter of an expression-bodied property (a return) | `public float StartOffset => Length * n / m;` — spelled f32, one ulp reached 4500/555 as an 8-ulp `t` in `GetTangent` (2026-10-03) |
+
+A field-like name hides the last row. When every downstream op is exact on the port's inputs, sweep
+the inputs wider than ±1 ulp and walk *up* the chain: a 1-ulp upstream value can be several ulps of a
+derived fraction.
 
 Everywhere else — subexpressions, operands, intermediate products — stays wide. Read the C#, mark
 those four, narrow there and nowhere else.

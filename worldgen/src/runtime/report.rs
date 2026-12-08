@@ -26,6 +26,11 @@ pub fn console(stream: Stream, line: Arguments<'_>) {
     }
 }
 
+/// Both streams to stdout, for a process whose stderr is reserved for a machine-read protocol.
+pub fn stdout_only(_stream: Stream, line: Arguments<'_>) {
+    println!("{line}");
+}
+
 pub fn emit(stream: Stream, line: Arguments<'_>) {
     let sink = *SINK.read().unwrap_or_else(PoisonError::into_inner);
     if let Some(sink) = sink {

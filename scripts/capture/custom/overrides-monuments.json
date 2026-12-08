@@ -1,0 +1,57 @@
+{
+  "format": "mapx-overrides/1",
+  "prefabs": [
+    {
+      "component": "PrefabParameters",
+      "path": "monument/xlarge/launch_site_1.prefab",
+      "set": {
+        "Priority": "Highest"
+      }
+    },
+    {
+      "component": "MonumentInfo",
+      "path": "monument/large/airfield_1.prefab",
+      "set": {
+        "Tier": 1
+      }
+    },
+    {
+      "component": "PrefabParameters",
+      "path": "monument/small/satellite_dish.prefab",
+      "set": {
+        "Count": 3
+      }
+    }
+  ],
+  "stages": [
+    {
+      "set": {
+        "MinDistanceSameType": 300
+      },
+      "type": "PlaceMonuments",
+      "where": {
+        "ResourceFolder": "monument/xlarge,monument/large,monument/medium,monument/small"
+      }
+    },
+    {
+      "set": {
+        "MinDistanceSameType": 150
+      },
+      "type": "PlaceMonumentsRoadside",
+      "where": {
+        "ResourceFolder": "monument/roadside"
+      }
+    },
+    {
+      "set": {
+        "MinWorldSize": 0,
+        "TargetCount": 1
+      },
+      "type": "PlaceMonuments",
+      "where": {
+        "ResourceFolder": "unique_environment/lake"
+      }
+    }
+  ],
+  "statics": []
+}

@@ -1,6 +1,6 @@
 """Which stages move a scoreable layer, and which are already ported.
 
-    py -3 scripts/capture/layers.py traces/25675327-4500-1337[Class,Class,...]
+    py -3 scripts/capture/layers.py traces/<build>-4500-1337[Class,Class,...]
 
 For every `stage` record in a capture, resolves its `-in` and `-out` snapshots through
 `same-as.txt` and reports the layers whose bytes differ. A stage that moves nothing has no oracle

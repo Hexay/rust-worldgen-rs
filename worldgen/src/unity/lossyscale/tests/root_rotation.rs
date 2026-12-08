@@ -8,7 +8,7 @@ use crate::unity::{v3, Vec3};
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn root_rotation_normalisation_against_capture() {
-    let dir = crate::testkit::trace("25675327-1000-12345-procobj");
+    let dir = crate::testkit::port_trace("1000-12345-procobj");
     let transforms = std::fs::read(dir.join("procobj-transforms.bin")).unwrap();
     let world = std::fs::read_to_string(dir.join("world.json")).unwrap();
     let transforms = read_transforms(&transforms).unwrap();

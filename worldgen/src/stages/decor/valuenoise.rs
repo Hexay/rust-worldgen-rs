@@ -238,7 +238,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
         filter_mode: placer::try_filter_mode(fields.get("FilterMode"))?,
     };
 
-    let decor = placer::Decor::load(ctx)?;
+    let Some(decor) = placer::Decor::load(ctx)? else { return Ok(crate::stagekit::unchanged(ctx)) };
     let native = RustNative::load(ctx.dll)?;
     let c = &instance.cluster;
     decor.print_header(ctx, format_args!(

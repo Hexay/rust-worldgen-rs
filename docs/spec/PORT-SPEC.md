@@ -2,8 +2,9 @@
 
 Everything here was observed on a live `RustDedicated` (protocol 286, Unity 6000.3.15) by
 `probe/`, not inferred from decompiled source. The traces named below were build-286 captures and
-are deleted; the port now targets build 25675327 (protocol 289), and the live fixtures are the
-`25675327-*` traces `scripts/verify/verify-all.sh` and `scripts/verify/mapcheck.sh` list.
+are deleted. The current target and corpus state are in
+[TARGET-BUILD](../status/TARGET-BUILD.md); the live fixtures are the rows of
+`scripts/verify/verify-all.sh` and `scripts/verify/mapcheck.sh`.
 
 Seed 1337 at size 4500 was generated twice from the same inputs and produced an identical
 6426-record trace, so generation is deterministic under `(seed, size)` on a fixed build.
@@ -540,7 +541,7 @@ Cost profile at 4500 (274.4 s total) for planning: `PlaceCliffsUniform` 33.6%, `
 
 ## 8. Reproducing a trace
 
-`scripts/capture/probe-run.ps1` is the way in — it picks the environment, parks other Harmony mods, generates a
+`scripts/capture/probe-run.ps1` is the way in — it picks the environment, parks the Talos mods, generates a
 fresh identity, waits on the right artefact, collects, and audits what it captured. It has four
 profiles, one per kind of question:
 
@@ -560,7 +561,7 @@ The manual sequence below is the fallback when a run needs an environment no pro
 ```
 cd rust-seed-reversal
 task probe:deploy                      # builds + copies MapExplorer.WorldProbe.dll
-# move any other HarmonyMods/*.dll aside first — they add boot noise and dial a dead socket
+# move HarmonyMods/Talos.*.dll aside first — they add boot noise and dial a dead socket
 RustDedicated.exe -batchmode -nographics -logfile mapx.log \
   +server.identity <FRESH-IDENTITY> +server.seed <SEED> +server.worldsize <SIZE>
 task probe:collect -- <SIZE>-<SEED>    # copies HarmonyMods/mapx-trace/<run> into traces/
@@ -727,9 +728,8 @@ Why this is worth its keep beyond the current bug: after a force wipe, `--iter-t
 fresh trace names the first iteration and array that changed, and `--quirks no-<name>` re-tests each
 measured Burst codegen assumption individually.
 
-`traces/286-12345-1000/snapshots/` is committed as the step-1 fixture:
+Run against a target-build capture's snapshots (the 286 fixture this section used is deleted):
 
 ```
-cd worldgen
-cargo run --release -- layers --seed 12345 --size 1000 --truth ../traces/286-12345-1000/snapshots
+task lab -- layers --seed 12345 --size 1000 --truth ../traces/<buildid>-1000-12345/snapshots
 ```

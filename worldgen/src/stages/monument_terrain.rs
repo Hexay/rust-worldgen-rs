@@ -52,6 +52,7 @@ use crate::unity::Vec3;
 use crate::stagekit::monument::rules;
 use crate::prefab::terrainmodifier;
 
+mod height_blend;
 mod output;
 mod placements;
 mod roadside;
@@ -137,7 +138,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let mut names: Vec<String> = placed.iter().map(|p| p.name.clone()).collect();
     names.sort();
     names.dedup();
-    let rules = rules::read(ctx.trace, ctx.inputs.rules_pin(),&names)?;
+    let rules = rules::read(ctx.trace, ctx.inputs, &names)?;
 
     // Parsed up front so the artefact is opened once and only the maps in play are decompressed —
     // the biggest single entry is 2049x2049 and the load is the expensive part of the stage.

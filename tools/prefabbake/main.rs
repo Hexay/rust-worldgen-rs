@@ -313,6 +313,7 @@ fn main() -> std::io::Result<()> {
                     || !parts.water_maps.is_empty()
                     || !parts.alpha_maps.is_empty()
                     || !parts.footprints.is_empty()
+                    || !parts.blockers.is_empty()
                 {
                     ordereds.push((name.clone(), parts));
                 }

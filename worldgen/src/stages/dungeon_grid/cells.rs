@@ -7,6 +7,7 @@ use crate::unity::quat::IDENTITY;
 use crate::unity::{v3, Vec3};
 
 use crate::stagekit::dungeon::grid_dump::{self, Connection, Prefab};
+use super::blockers::Blockers;
 use super::geometry;
 use super::lattice::Lattice;
 use crate::stagekit::dungeon::runfile;
@@ -16,6 +17,7 @@ use super::Node;
 /// caller turns those into `PathLink`s.
 pub(crate) fn place_stations(
     lattice: &mut Lattice,
+    blockers: &Blockers,
     entrances: &[runfile::Entrance],
     connection_type: &str,
     stations: &mut [usize],
@@ -37,7 +39,8 @@ pub(crate) fn place_stations(
             };
             let station_point = lattice.finder.nodes[node].point;
 
-            let Some(chosen) = pick_station(lattice, entrance, *connect, (cx, cy), stations, seed)
+            let Some(chosen) =
+                pick_station(lattice, blockers, entrance, *connect, (cx, cy), stations, seed)
             else {
                 continue;
             };
@@ -91,13 +94,14 @@ fn add_node(
     lattice.connect(at, station);
 }
 
-/// `TerrainPath.FindClosest(Monuments, pos)` — `Distance2D`, with `!(d >= best)`, so the **first**
-/// of several equidistant monuments wins and an empty list yields `null`.
+/// `TerrainPath.FindClosest(Monuments, pos)` — `SqrMagnitude2D` (since 27148878; `Distance2D`
+/// before), with `!(d >= best)`, so the **first** of several equidistant monuments wins and an
+/// empty list yields `null`.
 pub(crate) fn find_closest(monuments: &[Vec3], at: Vec3) -> Option<usize> {
     let mut chosen = None;
     let mut best = f32::MAX;
     for (index, monument) in monuments.iter().enumerate() {
-        let distance = crate::unity::distance_2d(*monument, at);
+        let distance = (*monument - at).sqr_magnitude_2d();
         if !(distance >= best) {
             chosen = Some(index);
             best = distance;
@@ -106,10 +110,13 @@ pub(crate) fn find_closest(monuments: &[Vec3], at: Vec3) -> Option<usize> {
     chosen
 }
 
-/// The station selection: shuffle, then keep the **last** candidate that ties on distance, because
-/// the guard is `if (!(num3 < num4))` rather than `if (num4 < num3)`.
+/// The station selection: shuffle, then rank lexicographically — fewest open sides facing a dead
+/// end first, then distance, keeping the **last** of any distance tie because the guard is
+/// `num4 <= num2 && (num4 != num2 || !(num < num3))`. With no blockers every survivor has the same
+/// dead-end count, so this is the pre-27148878 rule.
 fn pick_station(
     lattice: &Lattice,
+    blockers: &Blockers,
     entrance: &runfile::Entrance,
     connect: Vec3,
     at: (i32, i32),
@@ -129,6 +136,12 @@ fn pick_station(
         (south.is_some() || cy <= 0, side(south, |c| c.north)),
         (north.is_some() || cy >= max, side(north, |c| c.south)),
     ];
+    let dead_end = [
+        blockers.is_dead_end(lattice, cx - 1, cy),
+        blockers.is_dead_end(lattice, cx + 1, cy),
+        blockers.is_dead_end(lattice, cx, cy - 1),
+        blockers.is_dead_end(lattice, cx, cy + 1),
+    ];
 
     let cell_world = lattice.grid.grid_to_world(cx, cy);
     let entrance_bounds = geometry::volume_bounds(&entrance.volume, entrance.position, IDENTITY);
@@ -136,6 +149,7 @@ fn pick_station(
     order::shuffle(stations, seed);
     let mut chosen = None;
     let mut best = f32::MAX;
+    let mut best_dead_ends = i32::MAX;
     for &candidate in stations.iter() {
         let prefab = &lattice.prefabs[candidate];
         let Some(cell) = prefab.cell.as_ref() else { continue };
@@ -152,9 +166,15 @@ fn pick_station(
         }
         let Some(link) = prefab.link_child.as_ref() else { continue };
         let distance = (connect - (cell_world + link.up.local_position)).magnitude_2d();
-        if !(best < distance) {
+        let dead_ends = dead_end
+            .iter()
+            .zip(mine)
+            .filter(|&(&dead, side)| dead && side != Connection::None)
+            .count() as i32;
+        if dead_ends <= best_dead_ends && (dead_ends != best_dead_ends || !(best < distance)) {
             chosen = Some(candidate);
             best = distance;
+            best_dead_ends = dead_ends;
         }
     }
     chosen

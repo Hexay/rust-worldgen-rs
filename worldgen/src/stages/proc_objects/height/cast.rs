@@ -10,15 +10,6 @@ use crate::unity::{v3, Vec3};
 
 use super::super::trigrid::TriGrid;
 
-/// How [`cast_over`] finds each ray's triangles: `Grid` is the stage's; `Brute` tests all of them,
-/// and exists so the grid can be proved identical to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Search {
-    Grid,
-    #[cfg(test)]
-    Brute,
-}
-
 /// One object's rays: how many cells its rectangle covers, and the world y of every ray that hit,
 /// in row-major cell order.
 pub(crate) struct Cast {
@@ -26,31 +17,12 @@ pub(crate) struct Cast {
     hits: Vec<(i32, i32, f32)>,
 }
 
-/// `Apply`'s cell loop — the whole of the stage's arithmetic, shared by both object families so
-/// there is one spelling of it rather than two that can drift.
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn cast_over(
-    terrain: &Terrain,
-    mode: raycast::Mode,
-    search: Search,
-    collider: &Object,
-    res: i32,
-    min: Vec3,
-    max: Vec3,
-    height: &mut [i16],
-    report: &mut Report,
-) {
-    let cast = cast_rays(terrain, mode, search, collider, res, min, max, &report.watch);
-    apply_hits(terrain, collider, res, &cast, height, report);
-}
-
-/// The raycast half of [`cast_over`]. `watch` is [`Report::watch`].
+/// The raycast half of the cell loop. `watch` is [`Report::watch`]. Each ray tests only the
+/// triangles its [`TriGrid`] cell holds.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cast_rays(
     terrain: &Terrain,
     mode: raycast::Mode,
-    search: Search,
     collider: &Object,
     res: i32,
     min: Vec3,
@@ -64,7 +36,7 @@ pub(crate) fn cast_rays(
     // `bounds.size.y`, not the box's local height: the ray is cast in world units from the world
     // AABB's top, so the distance is that AABB's own extent.
     let distance = collider.bounds_size.y;
-    let grid = (search == Search::Grid).then(|| TriGrid::build(collider, terrain, res, (x0, x1), (z0, z1)));
+    let grid = TriGrid::build(collider, terrain, res, (x0, x1), (z0, z1));
     let mut cast = Cast { cells: 0, hits: Vec::new() };
 
     for i in z0..=z1 {
@@ -77,11 +49,11 @@ pub(crate) fn cast_rays(
                 sample::denormalize_z(terrain, norm_z),
             );
             cast.cells += 1;
-            let tris = grid.as_ref().map(|g| g.at(i, j));
-            if tris.is_some_and(<[u32]>::is_empty) && !watch.contains(&(i, j)) {
+            let tris = grid.at(i, j);
+            if tris.is_empty() && !watch.contains(&(i, j)) {
                 continue;
             }
-            match raycast::cast_mode(collider, origin, v3(0.0, -1.0, 0.0), distance, collider.scale, mode, tris) {
+            match raycast::cast_mode(collider, origin, v3(0.0, -1.0, 0.0), distance, collider.scale, mode, Some(tris)) {
                 Some(hit_y) => cast.hits.push((i, j, hit_y)),
                 None if watch.contains(&(i, j)) => {
                     let wide = raycast::cast_skew_wide(collider, origin, v3(0.0, -1.0, 0.0), distance, collider.scale);
@@ -97,7 +69,7 @@ pub(crate) fn cast_rays(
     cast
 }
 
-/// The write half of [`cast_over`]: `if (height > height2) SetHeight`, per hit, in cast order.
+/// The write half of the cell loop: `if (height > height2) SetHeight`, per hit, in cast order.
 pub(crate) fn apply_hits(
     terrain: &Terrain,
     collider: &Object,
@@ -125,7 +97,7 @@ pub(crate) fn apply_hits(
 ///
 /// The nearer boundary either way, signed — negative means the step below is closer; the step below
 /// alone can overstate the gap by orders of magnitude. The absolute figure sits beside it because
-/// ulps mislead near a boundary — [[ulps-are-wrong-near-zero]].
+/// ulps mislead near a boundary — [[oracle-method]].
 fn narrate(terrain: &Terrain, collider: &Object, (i, j): (i32, i32), hit_y: f32, ours: f32, held: i16, won: bool) {
     let scale = crate::math::mathx::FLOAT_2_SHORT as f64;
     let exact = ours as f64 * scale + 0.5;

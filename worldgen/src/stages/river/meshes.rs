@@ -75,7 +75,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
             false,
             !circular,
             !circular,
-            Options { scale_width_with_length: true, round_vertices: 4 },
+            Options { scale_width_with_length: true, round_vertices: 4, pivot_aligned: false },
             &noise,
         ) {
             objects.push(physx::Placed::water(

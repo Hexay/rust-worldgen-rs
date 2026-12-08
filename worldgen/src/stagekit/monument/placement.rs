@@ -29,6 +29,7 @@ mod types;
 
 pub(crate) use evaluate::evaluate;
 pub use types::{Attempt, Candidate, Exec, Funnel, Instance, Outcome, Prefab, Scored, Source, World};
+pub(crate) use types::HeightBlend;
 
 use crate::stagekit::monument::distanceinfo::Placed;
 use crate::terrain::sample::Sampler;

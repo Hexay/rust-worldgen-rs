@@ -1,4 +1,5 @@
 use crate::prefab::assetrules::{AssetRules, LoadedPrefab};
+use crate::prefab::terrainfootprint::Footprint;
 use crate::prefab::terrainplacement::bake::{self, Textures};
 use crate::prefab::terrainplacement::TerrainPlacement;
 
@@ -17,6 +18,7 @@ impl Library {
         end: &[BasicObject],
         side: &[SideObject],
         along: &[PathObject],
+        config: &crate::runtime::config::WorldConfig,
     ) -> Result<Self, String> {
         let mut folders = std::collections::BTreeMap::new();
         let names = start
@@ -29,8 +31,8 @@ impl Library {
             if folder.is_empty() || folders.contains_key(folder) {
                 continue;
             }
-            // `PathList.SpawnObject` runs exactly two gates: `ApplyDecorComponents` and
-            // `ApplyTerrainAnchors`. It never calls ApplyTerrainFilters/Checks/WaterChecks, so a
+            // `PathList.SpawnObject` gates on `ApplyDecorComponents`, `ApplyTerrainAnchors` and (27148878)
+            // the height-blend and footprint checks in `spawn.rs`. It never calls ApplyTerrainFilters/Checks/WaterChecks, so a
             // prefab carrying those is fine here. `terrainPlacements` is not a gate at all — it is
             // the texture-backed half of the write, and it goes through the bake.
             let loaded = crate::prefab::assetrules::load_folder(
@@ -46,6 +48,7 @@ impl Library {
                     "waterChecks",
                     "environmentVolumeChecks",
                 ],
+                config,
             )?;
             folders.insert(folder.clone(), loaded);
         }
@@ -59,6 +62,21 @@ impl Library {
 
     pub(crate) fn get(&self, folder: &str) -> &[LoadedPrefab] {
         self.folders.get(folder).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The `TerrainFootprint` of every prefab that carries one, by id. Refuses without
+    /// `MAPX_FOOTPRINTS`, as the placers do.
+    pub(super) fn footprints(
+        &self,
+        bakes: &crate::runtime::inputs::Bakes,
+    ) -> Result<std::collections::HashMap<u32, Footprint>, String> {
+        let library = crate::prefab::terrainfootprint::bake::load(bakes.footprints.as_deref())?;
+        Ok(self
+            .folders
+            .values()
+            .flatten()
+            .filter_map(|prefab| Some((prefab.id, library.find(&prefab.name)?.clone())))
+            .collect())
     }
 
     /// The bake, loaded for every texture any prefab this stage can spawn will read.

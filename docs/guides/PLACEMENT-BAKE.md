@@ -3,7 +3,7 @@
 `Monument` and `Mountain` — the only two concrete `TerrainPlacement` subclasses — paint a prefab's
 terrain patch out of authored textures. A captured `terrainPlacement` rule names those textures by
 asset guid and nothing else, which looked like a capture gap and is not: see
-[CAPTURE-GAPS.md](../status/CAPTURE-GAPS.md) §6b for the chain and the evidence. This is what the port does
+[CAPTURE-GAPS.md](../history/CAPTURE-GAPS.md) §6b for the chain and the evidence. This is what the port does
 with that finding.
 
 Two halves, deliberately not linked at the crate level:
@@ -15,17 +15,31 @@ Two halves, deliberately not linked at the crate level:
 
 ## Why the producer is not a dependency of `worldgen`
 
-`worldgen` has **zero** external dependencies; the bundle reader, `tools/rustmap-assets`, brings
-`lz4_flex`, and the producer adds `texture2ddecoder`. A bundle reader is not something a
-bit-exactness port should recompile.
+**A cargo path dependency cannot be spelled once and work everywhere in this repo.** Path deps
+resolve relative to the manifest, and this project is built from git worktrees as standard practice:
+
+```
+rust-seed-reversal/worldgen/Cargo.toml                          -> ../../viewer/crates/rustmap-assets
+rust-seed-reversal/.claude/worktrees/lane-dungeon/worldgen/…    -> ../../../../../viewer/crates/…
+```
+
+One spelling, two depths; whichever is committed breaks the other. An absolute path would work only
+on this machine, and vendoring by symlink has the same relative-depth problem one level down.
+
+There is a second reason to keep them apart even if the paths agreed. `worldgen` has **zero**
+external dependencies today; `rustmap-assets` brings `lz4_flex`, `texture2ddecoder`,
+`rustmap-format` and `rustmap-spawn`, and it lives in a different git repository on a different
+release cadence. A bundle reader is not something a bit-exactness port should recompile.
 
 **So the coupling is the artefact, not the crate** — the same shape as the trace snapshots. The
-producer lives in `tools/placementbake/`, outside any workspace, with a relative path to
-`tools/rustmap-assets` in its own `Cargo.toml`. Nothing in the `worldgen` build refers to either;
-the port reads the artefact or reports that it is absent.
+producer lives in `tools/placementbake/`, outside any workspace, with a **machine-local absolute**
+path to `rustmap-assets` in its own `Cargo.toml`. That is deliberate and is the honest cost of the
+split: the tool builds on this machine and nowhere else, while `worldgen` stays dependency-free and
+builds anywhere. Nothing in the `worldgen` build refers to it; the port reads the artefact or
+reports that it is absent.
 
-`tools/rustmap-assets` is the subset of the map viewer's crate of the same name that the bake
-crates use, copied in so the bakes build from this repo alone.
+If the two repos are ever merged into one workspace, the absolute path becomes a normal relative
+one and this note is the thing to delete.
 
 ## The artefact
 
@@ -144,7 +158,7 @@ report**: they scrolled past under a `tail`, which is how a 594-entry bake looke
 ## Running it
 
 ```
-# 1. guid -> project path, from the game's own manifest (tools/rustmap-assets' bin, reads content.bundle)
+# 1. guid -> project path, from the game's own manifest (viewer's bin, reads content.bundle)
 manifest content.bundle --guids guids.tsv --pool pool.tsv
 
 # 2. where the port expects this bundle's bake to live — the port owns the key, not the producer

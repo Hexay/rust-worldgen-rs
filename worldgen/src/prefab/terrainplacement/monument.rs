@@ -11,7 +11,11 @@ use super::apply::{collect, masked_biome, masked_splat, Frame};
 use super::maps::{CliffReads, Maps};
 use crate::runtime::par::Par;
 use crate::formats::bake::placements::Map;
+use crate::terrain::sample::{coordinate, index};
 use crate::unity;
+
+/// `TerrainTopology` Ocean | Oceanside.
+const OCEAN_OR_OCEANSIDE: i32 = 128 | 256;
 
 /// Below this many cells a pool wake costs more than the pass.
 const PARALLEL_MIN: usize = 4096;
@@ -103,7 +107,13 @@ pub(crate) fn splat(par: &Par, frame: &Frame, maps: &mut Maps, splat0: &Map, spl
         let weights = if weight == 0.0 {
             Default::default()
         } else {
-            masked_splat(frame.placement, splat0, splat1, frame.uv(local))
+            let (a, mut b) = masked_splat(frame.placement, splat0, splat1, frame.uv(local));
+            // 27148878+: no Grass/Forest where Ocean|Oceanside is already painted (point read).
+            let (tx, tz) = (index(coordinate(x, res), res), index(coordinate(z, res), res));
+            if shared.topology(tx, tz) & OCEAN_OR_OCEANSIDE != 0 {
+                (b[0], b[1]) = (0.0, 0.0);
+            }
+            (a, b)
         };
         (slope, weight, weights)
     });

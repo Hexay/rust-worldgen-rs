@@ -9,8 +9,9 @@ use crate::unity::matrix::{decompose, multiply};
 use crate::unity::quat::Quat;
 
 /// `assets/bundled/prefabs/autospawn/monument/lighthouse/lighthouse.prefab` as
-/// `25675327-1000-12345/snapshots/353-CollateTrainTracks/landmarks.json` records it at seed 12345
-/// size 1000. A fixture value with provenance, not a guess.
+/// `27148878-1000-12345/snapshots/355-CollateTrainTracks/landmarks.json` records it at seed 12345
+/// size 1000. A fixture value with provenance, not a guess: re-read it from the new capture on a
+/// retarget, or the next test fails on a moved lighthouse rather than a wrong bake.
 const LIGHTHOUSE: (Vec3, Quat, Vec3) = (
     Vec3 { x: -251.364, y: 0.0, z: -90.6060944 },
     Quat { x: 0.0, y: 0.3332741, z: 0.0, w: -0.94283 },
@@ -47,14 +48,11 @@ fn captured(trace: &std::path::Path) -> Vec<Vec3> {
 /// Every root the game placed carries, per instance, exactly the library's active volumes: the
 /// captured `(name, typeValue)` multiset is k copies of the templates'. 18 short before `awakeVolumes`.
 #[test]
-#[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
+#[cfg_attr(not(all(traces, bakes)), ignore = "needs MAPX_TRACES and the bakes")]
 fn the_library_is_complete_against_the_captured_scene() {
     use std::collections::BTreeMap;
-    let lib = std::env::var_os("MAPX_ENV_VOLUMES").map(std::path::PathBuf::from).unwrap_or_else(|| {
-        crate::testkit::traces().join("../bakes/25675327/env_volumes.json")
-    });
-    let library = Library::read(&lib).expect("the bake should parse");
-    let trace = crate::testkit::trace("25675327-4500-1337");
+    let library = Library::read(&crate::testkit::input("MAPX_ENV_VOLUMES")).expect("the bake should parse");
+    let trace = crate::testkit::port_trace("4500-1337");
     let text = std::fs::read_to_string(trace.join("env_volumes.json")).expect("env_volumes.json");
     let mut by_root: BTreeMap<String, BTreeMap<(String, i64), usize>> = BTreeMap::new();
     for point in json::parse(&text).expect("capture parses").array() {
@@ -90,9 +88,9 @@ fn the_library_is_complete_against_the_captured_scene() {
 #[cfg_attr(not(all(traces, bakes)), ignore = "needs MAPX_TRACES and the bakes")]
 fn the_library_composes_to_what_the_game_instantiated() {
     let library = Library::read(&crate::testkit::input("MAPX_ENV_VOLUMES")).expect("the bake should parse");
-    let theirs = captured(&crate::testkit::trace("25675327-1000-12345"));
+    let theirs = captured(&crate::testkit::port_trace("1000-12345"));
     if theirs.is_empty() {
-        eprintln!("skipped: 25675327-1000-12345 carries no active lighthouse volumes");
+        eprintln!("skipped: {}-1000-12345 carries no active lighthouse volumes", crate::testkit::PORT_BUILD);
         return;
     }
 

@@ -146,6 +146,7 @@ mod loop_shape {
             has_unported_rules: false,
             boat_connects: Vec::new(),
             environment_volumes: Vec::new(),
+            height_blend: None,
         }
     }
 

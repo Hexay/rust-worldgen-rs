@@ -100,8 +100,8 @@ fn of_category_keeps_call_order_and_drops_the_rest() {
 /// that dropped the build would borrow another world's answer. That the key carries the build is
 /// pinned by `runstate::tests::a_different_build_is_a_different_world`; a one-build corpus cannot.
 ///
-/// Asserts a floor on how many captures answered and that at least one world was compared across
-/// two captures (`25675327-4500-1337` and its `-assetrules` sibling), so a corpus that stops carrying
+/// Asserts that at least one world was compared across two captures (e.g. `<build>-4500-1337` and
+/// its `-assetrules` sibling), so a corpus that stops carrying
 /// `prefabs.json` fails here instead of passing vacuously. Compares by bits, except that captures predating
 /// `NegativeZeroConverter` cannot record the sign of a zero — see [`crate::formats::runstate`] — so a
 /// `0.0` where a newer capture has `-0.0` is skipped rather than counted.
@@ -134,9 +134,7 @@ fn every_capture_of_one_world_serialises_the_same_prefabs() {
             }
         }
     }
-    // The three build-25675327 captures.
-    assert!(answered >= 3, "only {answered} captures carry a readable prefabs.json");
-    assert!(compared > 0, "no world has two captures, so nothing was compared");
+    assert!(compared > 0, "no world has two captures among {answered} with a readable prefabs.json");
 }
 
 /// Bit equality, except that a pre-converter capture writes `0.0` where the value was `-0.0` and

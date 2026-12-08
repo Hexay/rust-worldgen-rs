@@ -258,6 +258,31 @@ fn a_carve_lowers_alpha_and_leaves_every_other_map_alone() {
 }
 
 #[test]
+fn grass_and_forest_skip_ocean_and_oceanside_cells_other_splats_do_not() {
+    let paint = |id: i32, topology_bits: i32| {
+        let (terrain, mut height, mut topology, _, biome) = maps(1000);
+        let mut splat = vec![0u8; terrain.splat_len() * 8];
+        topology.iter_mut().for_each(|t| *t = topology_bits);
+        let mut m = Maps {
+            terrain: &terrain,
+            height: &mut height,
+            topology: &mut topology,
+            splat: &mut splat,
+            biome: &biome,
+            alpha: None,
+            placement: None,
+        };
+        let modifier =
+            Modifier { kind: Kind::SplatSet(id), opacity: 1.0, radius: 20.0, fade: 2.0, world_position: v3(0.0, 0.0, 0.0) };
+        apply_one(&mut m, &modifier, v3(0.0, 0.0, 0.0), 1.0);
+        splat.iter().any(|&b| b != 0)
+    };
+    assert!(!paint(16, 256) && !paint(32, 128), "Grass/Forest must not paint Oceanside/Ocean");
+    assert!(paint(16, 1 << 9), "Grass paints off the coast");
+    assert!(paint(4, 256), "Sand is not gated");
+}
+
+#[test]
 fn a_topology_type_reads_as_a_name_list_or_an_integer() {
     let value = json::parse(
         r#"[{"$type":"TerrainTopologyAdd","TopologyType":"Monument","Radius":75.0,

@@ -13,7 +13,7 @@ use crate::prefab::terrainanchor;
 use crate::unity::Vec3;
 
 use super::clock::Clock;
-use super::gates::{boat_path, empty_rule_gates, environment_volumes, snap_dungeon_entrance};
+use super::gates::{boat_path, empty_rule_gates, environment_volumes, height_blend_clear, snap_dungeon_entrance};
 use super::{Candidate, DistanceModel, Gates, Outcome, Prefab, Scored, World};
 
 /// Everything one call of the candidate loop holds fixed.
@@ -206,6 +206,7 @@ impl Search<'_> {
                 )
                 // The second block, which `Process` runs *after* the snap above — so these see
                 // the snapped position, not the anchored one.
+                && height_blend_clear(prefab, sampler, pos, candidate.rot, candidate.scale)
                 && crate::prefab::terrain_checks::apply_terrain_checks(
                     &prefab.terrain_checks,
                     sampler,

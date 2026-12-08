@@ -154,7 +154,7 @@ unset MAPX_RERUN
 cd "$SERVER_DIR"
 ./RustDedicated -batchmode -nographics -logfile "$WORK/t3/server.log" \
     +server.identity "criu-probe" +server.seed "$SEED" +server.worldsize "$SIZE" \
-    +server.level "Procedural Map" &
+    +server.level "Procedural Map" +server.autouploadmap false +server.autouploadmapimages false &
 T3=$!
 
 echo "waiting for BARRIER READY (warmup is minutes, not seconds)..."
@@ -202,5 +202,9 @@ else
 fi
 
 pkill -f RustDedicated 2>/dev/null || true
+if tr -d '\0' < "$WORK/t3/server.log" 2>/dev/null | grep 'uploaded to backend'; then
+    fail 3 "the server uploaded to Facepunch's backend despite +server.autouploadmap(images) false"
+    exit 1
+fi
 echo
 echo "logs under $WORK"

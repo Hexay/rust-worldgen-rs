@@ -28,6 +28,7 @@
 //! docs/spec/NATIVE-READING.md.
 
 use crate::prefab::assetrules::LoadedPrefab;
+use crate::prefab::terrainfootprint::Footprint;
 use crate::formats::json::Value;
 use crate::stagekit::path::PathList;
 use crate::unity::quat::{self, Quat};
@@ -79,6 +80,8 @@ pub(crate) struct World<'a> {
     pub(crate) maps: PlacementMaps<'a>,
     pub(crate) placement: Option<&'a [bool]>,
     pub(crate) textures: Textures,
+    /// `TerrainFootprint` by prefab id — `SpawnObject` checks and fills it since 27148878.
+    pub(crate) footprints: std::collections::HashMap<u32, Footprint>,
     pub(crate) seed: u32,
     pub(crate) world_seed: u32,
     /// Every `World.AddPrefab` this walk made, in spawn order — the placement claim. Recorded even
@@ -134,7 +137,7 @@ fn run(ctx: &StageCtx, kind: &str, pass: Pass, hierarchy_gate: bool) -> Result<S
     let along = objects::paths(ctx.fields.get("Path"))?;
 
     let rules = ctx.asset_rules()?;
-    let library = Library::new(&rules, &start, &end, &side, &along)?;
+    let library = Library::new(&rules, &start, &end, &side, &along, &ctx.inputs.config)?;
 
     // A boundary with no `paths.json` reads as no paths, so a trace-free run would walk nothing and
     // place nothing — a silent empty answer rather than a refusal. Fall back to what the driver
@@ -165,6 +168,7 @@ fn run(ctx: &StageCtx, kind: &str, pass: Pass, hierarchy_gate: bool) -> Result<S
         )?,
         placement: ctx.input.placement.as_deref(),
         textures: library.textures(&ctx.inputs.bakes)?,
+        footprints: library.footprints(&ctx.inputs.bakes)?,
         seed: ctx.seed,
         world_seed: ctx.world_seed,
         spawned: Vec::new(),

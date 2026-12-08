@@ -38,9 +38,9 @@ pub(in super::super) fn derived_placed(ctx: &StageCtx) -> Result<crate::stagekit
     }
     // The Monument category resolves as it always has; the rest only fills gaps, so it can never
     // move the file those records come from.
-    let mut info = ctx.profile.time("placed: monument records", || crate::stagekit::monument::rules::read(ctx.trace, ctx.inputs.rules_pin(), &names))?;
+    let mut info = ctx.profile.time("placed: monument records", || crate::stagekit::monument::rules::read(ctx.trace, ctx.inputs, &names))?;
     let others = ctx.profile.time("placed: other records", || {
-        crate::stagekit::monument::rules::read_present(ctx.trace, ctx.inputs.rules_pin(), &names_of(&|c| c != "Monument" && c != "Decor"))
+        crate::stagekit::monument::rules::read_present(ctx.trace, ctx.inputs,&names_of(&|c| c != "Monument" && c != "Decor"))
     })?;
     for (name, record) in others {
         info.entry(name).or_insert(record);

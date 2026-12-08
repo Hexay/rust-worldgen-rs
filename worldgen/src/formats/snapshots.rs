@@ -27,7 +27,7 @@ pub fn snapshot_dir(root: &Path, stage: &str) -> Option<PathBuf> {
 
 /// `MAPX_SNAPSHOT_DEDUP=1` writes a deduplicated `-in` boundary as a `same-as.txt` naming the
 /// previous stage's output directory rather than copying bytes that are identical to it.
-fn follow_alias(root: &Path, dir: PathBuf) -> PathBuf {
+pub(crate) fn follow_alias(root: &Path, dir: PathBuf) -> PathBuf {
     match fs::read_to_string(dir.join("same-as.txt")) {
         Ok(target) if !target.trim().is_empty() => root.join(target.trim()),
         _ => dir,

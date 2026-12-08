@@ -84,7 +84,7 @@ are all size-invariant. Only promote to 4500 once 1000 is green.
 
 ## Step 2: CRIU snapshot/restore
 
-The capture box (ssh host in `MAPX_CAPTURE_HOST`; Debian 11, kernel 5.10, 4 cores, 9 GB) has **no CRIU installed**;
+The capture box (`dokploy-srv`, Debian 11, kernel 5.10, 4 cores, 9 GB) has **no CRIU installed**;
 it is in bullseye's repos. `criu/` holds the install and the feasibility probe.
 
 Run the probe before anything else. CRIU against a Unity process is not a given — threads, the Mono
@@ -92,8 +92,8 @@ runtime's signal handling, and open file descriptors are the usual failure modes
 is worth a day either way:
 
 ```bash
-ssh "$MAPX_CAPTURE_HOST" 'bash -s' < process-reuse/criu/install-criu.sh
-ssh "$MAPX_CAPTURE_HOST" 'bash -s' < process-reuse/criu/feasibility.sh
+ssh dokploy-srv 'bash -s' < process-reuse/criu/install-criu.sh
+ssh dokploy-srv 'bash -s' < process-reuse/criu/feasibility.sh
 ```
 
 `feasibility.sh` escalates in three steps — a trivial process, a JIT/threaded process, then the

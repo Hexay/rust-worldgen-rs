@@ -13,11 +13,9 @@ use crate::terrain::POSITION_Y;
 #[ignore = "slow: reads ~150 MB at size 4500; needs MAPX_TRACES"]
 fn the_world_layers_match_the_boundary_maps() {
     let mut ran = 0;
-    for (name, size, stage) in
-        [("25675327-1000-12345", 1000u32, "351-GenerateTextures"), ("25675327-4500-1337", 4500, "7221-GenerateTextures")]
-    {
-        let trace = crate::testkit::trace(name);
-        let boundary = trace.join("snapshots").join(stage);
+    for (name, size) in crate::testkit::WORLDS {
+        let trace = crate::testkit::port_trace(name);
+        let boundary = crate::testkit::stage(&trace, "GenerateTextures");
         let input = Context::load(size, POSITION_Y, &boundary).expect("the -out snapshot");
         for (layer, bytes) in world_maps(&input).expect("the six World maps") {
             let captured = std::fs::read(trace.join("layers").join(format!("{layer}.bin")))

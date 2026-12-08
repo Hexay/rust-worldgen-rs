@@ -1,4 +1,4 @@
-use crate::math::mathx::float2short_mono;
+use crate::math::mathx::{float2short_mono, short2float};
 use crate::terrain::sample::Sampler;
 use crate::unity::slerp;
 use crate::terrain::Terrain;
@@ -70,6 +70,31 @@ impl<'a> HeightMap<'a> {
             self.dst[index as usize] = value;
             self.dirty.push(index);
         }
+    }
+
+    /// `RaiseHeight(x, z, h, o)` = `SetHeight(Max(GetDstHeight01, SmoothStep(src, h, o)))`, given the
+    /// write's `Float2Short(SmoothStep(..))`. Exact because `Float2Short` is monotone on [0, 1]
+    /// (it wraps outside), so `F2S(Max(S2F(d), s)) == Max(F2S(s), F2S(S2F(d)))`.
+    pub(super) fn store_raise(&mut self, writes: &[Write]) {
+        assert!(self.pushed, "a carve stores between Push and Pop");
+        for &(index, value) in writes {
+            let current = float2short_mono(short2float(self.dst[index as usize]));
+            self.dst[index as usize] = value.max(current);
+            self.dirty.push(index);
+        }
+    }
+
+    /// `dst` — what `GetDstHeight01` and `dst[z * res + x]` read. Pushed only.
+    pub(crate) fn dst(&self) -> &[i16] {
+        assert!(self.pushed, "dst is only distinct from src between Push and Pop");
+        &self.dst
+    }
+
+    /// `SetHeight(x, z, height)`: `dst = Float2Short(height)` (Mono). Pushed only.
+    pub(crate) fn set_dst(&mut self, index: usize, height: f32) {
+        assert!(self.pushed, "SetHeight stores between Push and Pop");
+        self.dst[index] = float2short_mono(height);
+        self.dirty.push(index as u32);
     }
 }
 

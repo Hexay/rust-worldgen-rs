@@ -1,6 +1,7 @@
 # GenerateErosion performance
 
-What erosion costs now, what got it there, what is left, and how to re-measure.
+What erosion costs now, what got it there, what is left, and how to re-measure. Before tables,
+profiles and failed attempts in full: `claude_docs/research/2026-10-03-doc-trims/PERF-EROSION-evidence.md`.
 Section numbers are cited from code and other docs — keep them.
 
 ## Where it stands
@@ -31,9 +32,9 @@ traffic, the 44.3 GB/s ceiling, and the 1.38x prediction for flux tiling.
 ## How to re-measure
 
 ```
-task profile   -- --size 1000 --input ../traces/25675327-1000-12345/snapshots --threads 0
-task bandwidth -- --size 4500 --input ../traces/25675327-4500-1337/snapshots --threads 0
-task domains   -- --size 4500 --input ../traces/25675327-4500-1337/snapshots --threads 0
+task profile   -- --size 1000 --input ../traces/<build>-1000-12345/snapshots --threads 0
+task bandwidth -- --size 4500 --input ../traces/<build>-4500-1337/snapshots --threads 0
+task domains   -- --size 4500 --input ../traces/<build>-4500-1337/snapshots --threads 0
 task cost      -- --seed 1337 --size 4500 --threads 0 [--freeze 10]
 worldgen-lab erosion ... --activity | --profile-save FILE | --profile-baseline FILE
 scripts/perf/throughput.ps1 -Driver cost -Size 4500 -Threads 16 -NoAffinity [-Freeze 10]
@@ -76,13 +77,13 @@ time; figures are not additive.
 | 25 | water passes narrowed to the halo (§18.1A) | 736 → 678 GB, **no time** | chunking only |
 | 26 | worker bands weighted by live cells (§18.1B) | 1.05x at 4500 | chunking only |
 | 27 | `calculate_angles` narrowed to the live run (§18.1C) | required by #26 | chunking only |
+| 21 | the iterations on CUDA, `--features gpu-cuda` + `MAPX_EROSION=gpu` (§19) | stage 14.5s → 1.93s, map 30.6s → 18.2s, 4500 | every op an explicitly rounded intrinsic; per-iteration six-array diff EXACT at 1000 and 4500 |
 
 ## What is left
 
 | # | change | worth | status |
 |---|---|---|---|
 | 16 | EXPO in BIOS — kit is DDR5-6400 running at 4800 (§12A) | ceiling ~1.25x | **open, not code**; still off at the 2026-09-11 check |
-| 21 | run the sim on the GPU (§15) | ~13x bus; Amdahl caps one map at ~1.3x, fleet gains more | **open, the only order of magnitude** |
 | 20 | absorb `evaporate`/`fill_ocean`/`rain` into the sweep (§14) | ≤ ~1.05x, less after #25 | open, not worth building |
 | 8 | `-C target-cpu=x86-64-v3` | 1.06x | not applied; global codegen change, needs the corpus re-scored |
 | — | `transport` at 72% of ceiling | ~0.8s in theory | no mechanism (data-dependent gather, 96-row hops) |
@@ -220,7 +221,7 @@ compulsory traffic is ~1.2s vs ~18s. Every float op is already explicit in `math
 `__fadd_rn`/`__fmul_rn`/`__fdiv_rn` with `-fmad=false`, Burst's contracted sites already recorded
 (`Quirks::fma_flux`, `fma_water`), SLEEF polynomials port as written. `float2int` differs
 (`__float2int_rz` saturates) but §13's `--domains` shows the argument never leaves range. Acceptance
-test: the fixture, then `height EXACT` at 4500.
+test: the fixture, then `height EXACT` at 4500. Built and passed: §19.
 
 ### 16. Quiet-band screen — not worth building
 
@@ -260,6 +261,44 @@ does not rise).
   ocean worker computed full-width `acos`). **When a split changes what a worker's share costs, every
   pass inside the barrier must respect it, including the ones that looked free.**
 - **D.** Multi-run masks: one interval per row already captures 93-100% of deep cells. Closed.
+
+### 19. GPU erosion — built, opt-in
+
+**Enable:** build with `--features gpu-cuda` (cudarc + NVRTC, loaded at runtime from `CUDA_PATH`'s
+`bin` on `PATH`), then `MAPX_EROSION=gpu` for `generate`/`chain`, or `worldgen-lab erosion|cost
+--erosion gpu`. Unset, or the feature off, is the CPU path unchanged (`task golden` identical). It
+falls back to the CPU with a stderr warning when no device or NVRTC loads, or the run asks for
+`--trig` other than burst, non-default `--quirks`, `--domains`, `--activity` or `--dump-iters`.
+
+**Shape:** `gpu/erosion.cu`, one thread per cell, four kernels an iteration (`water_turn`, `output_flux`,
+`sweep` = adjust + angles + erode, `transport`), ping-pong by swapping device buffers as `copy_back`
+does. `prepare_height`, `calc_min_height`, the freeze masks and `float2short` stay on the CPU; the
+freeze becomes per-row early-outs. Every float op is `__fadd_rn`/`__fmul_rn`/`__fdiv_rn`/
+`__fsqrt_rn` under `--fmad=false --prec-div=true --prec-sqrt=true --ftz=false`; SLEEF `acos`/`sin` are
+transcribed op for op; min/max are Unity's compare-select; the one `ftz` site is explicit; constants
+are `#define`d as the bit patterns of the Rust values (`gpu/source.rs`).
+
+**Bits:** `worldgen-lab erosion --erosion diff` runs both loops on one input and names the first
+diverging iteration per array. Six arrays EXACT over 512 iterations on `1000-12345-erosion` (with and
+without `--freeze 10`) and on `4500-1337` with `--freeze 10` — the only run where `fidx` rounds (4097²
+> 2^24). GPU alone matches the game's own `iterations.txt` on `1000-12345-erosion` and
+`3000-31337-erosion`, and `height EXACT` on both world traces. Controls that must fail do:
+`--quirks fma-water` (water diverges at iteration 0) and `--quirks no-ftz` (flux at 70). `task golden`
+with `MAPX_EROSION=gpu` on the feature build: identical — every mapcheck row's `.map` and the chain table.
+
+**Time,** 2026-10-27, RTX 4070 Ti SUPER, `--release`, 4500/1337, min of 5. Other agents shared the
+box, so treat these as upper bounds; the device times varied by <0.1%.
+
+| | CPU | GPU |
+|---|--:|--:|
+| device time, 512 iterations, `--freeze 10` | — | 1.34s |
+| device time, no freeze | — | 1.84s |
+| `GenerateErosion` stage in `generate --profile` | 14.5s | 1.93s |
+| whole map, `generate` wall | 30.6s | 18.2s |
+
+The stage's 1.93s is ~1.34s of kernels, ~0.35s of context + NVRTC compile + PCIe, and ~0.2s of
+`calc_min_height` on the CPU. The whole-map 1.68x is close to the ~1.8x the 2026-10-26 GPU note
+estimated. It has not been measured with several maps running at once.
 
 ## Rejected: fast, but they change output bits
 

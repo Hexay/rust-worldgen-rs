@@ -32,11 +32,9 @@ fn set(name: &str) -> bool {
     env::var_os(name).is_some()
 }
 
-/// The dedicated server install. `RUST_SERVER_DIR` overrides it, as in `scripts/paths.*` and the
-/// Taskfile; this default is the only copy in Rust code.
+/// The dedicated server install: `RUST_SERVER_DIR`, else `port-build.env`'s default (via `build.rs`).
 pub fn server_dir() -> String {
-    string("RUST_SERVER_DIR")
-        .unwrap_or_else(|| "C:/rust-builds/staging-25675327".to_string())
+    string("RUST_SERVER_DIR").unwrap_or_else(|| env!("MAPX_DEFAULT_SERVER_DIR").to_string())
 }
 
 /// `--dll`, else the server install's `RustNative.dll`.
@@ -71,7 +69,15 @@ impl FromEnv for Inputs {
                 asset_rules: path("MAPX_ASSET_RULES"),
                 monuments: path("MAPX_MONUMENTS"),
             },
+            config: Default::default(),
+            overrides: Default::default(),
         }
+    }
+}
+
+impl FromEnv for worldgen::custom::Context {
+    fn from_env(_: &Args) -> worldgen::custom::Context {
+        worldgen::custom::Context { custom_prefabs: os_path("MAPX_CUSTOM_PREFABS") }
     }
 }
 

@@ -1,0 +1,44 @@
+{
+  "_doc": "Custom-generator setting -> every managed class its oracle capture runs through. Rows are the class A/B rows of claude_docs/research/2026-10-26-rustmaps-parity/custom-generator-field-map.md. A setting is trusted on another build only if every class is SAME. See docs/guides/CUSTOM-CAPTURES.md.",
+
+  "groups": {
+    "config":  ["WorldConfig", "WorldSetup", "World"],
+    "native":  ["GenerateHeight", "GenerateBiome", "GenerateTopology"],
+    "folder":  ["Prefab"],
+    "override": ["ProceduralComponent", "PrefabParameters"]
+  },
+
+  "settings": [
+    { "setting": "generateRingRoad",                 "cls": "A", "via": "config,override", "types": ["GenerateRoadRing"] },
+    { "setting": "generateAboveGroundTrainTracks",   "cls": "A", "via": "config,override", "types": ["GenerateRailRing", "GenerateRailLayout"] },
+    { "setting": "removeSmallPowerLines",            "cls": "A", "via": "config,folder",   "types": ["PlaceRoadObjects", "PathList"] },
+    { "setting": "removeLargePowerLines",            "cls": "A", "via": "config,folder",   "types": ["GeneratePowerlineLayout", "PlacePowerlineObjects", "PathList"] },
+    { "setting": "removeCarWrecks",                  "cls": "A", "via": "config,folder",   "types": ["PlaceDecorUniform"] },
+    { "setting": "removeRivers",                     "cls": "A", "via": "config",          "types": ["GenerateRiverLayout"] },
+    { "setting": "riverCount",                       "cls": "B", "via": "",                "types": ["GenerateRiverLayout"] },
+    { "setting": "riverWidth",                       "cls": "B", "via": "",                "types": ["GenerateRiverLayout", "GenerateRiverTopology", "GenerateRiverTerrain", "GenerateRiverTexture", "GenerateRiverMeshes", "PlaceRiverObjects", "PathList", "TerrainPath", "TerrainMeta"] },
+    { "setting": "riverMaxLength",                   "cls": "B", "via": "",                "types": ["GenerateRiverLayout"] },
+    { "setting": "modifyTiers",                      "cls": "A", "via": "override",        "types": ["PlaceMonuments", "SpawnFilter", "TerrainFilter", "MonumentInfo"] },
+    { "setting": "trySpawningOutpostInCenter",       "cls": "B", "via": "",                "types": ["PlaceMonuments"] },
+    { "setting": "removeUndergroundTunnels",         "cls": "A", "via": "config,folder",   "types": ["GenerateDungeonGrid", "PlaceMonumentsRoadside", "PlaceMonuments"] },
+    { "setting": "tierConfig.*",                     "cls": "A", "via": "config,native",   "types": [] },
+    { "setting": "biomeConfig.* (jungle: never loaded)",    "cls": "A", "via": "config,native",   "types": [] },
+    { "setting": "biomeConfig.junglePercentage",     "cls": "B", "via": "config,native",   "types": ["TerrainMeta"] },
+    { "setting": "biomeAxisAngle / lootAxisAngle",   "cls": "B", "via": "native",          "types": ["TerrainMeta"] },
+    { "setting": "monument.type",                    "cls": "A", "via": "folder",          "types": ["PlaceMonuments"] },
+    { "setting": "monument.desired",                 "cls": "A", "via": "override,folder", "types": ["PlaceMonuments", "PlaceMonumentsRoadside", "PlaceMonumentsOffshore", "PrefabPriority"] },
+    { "setting": "monument.blocked",                 "cls": "A", "via": "config,folder",   "types": ["PlaceMonuments", "PlaceMonumentsRoadside", "PlaceMonumentsOffshore"] },
+    { "setting": "monument.biomePreferences",        "cls": "A", "via": "override",        "types": ["PlaceMonuments", "PlaceMonumentsRoadside", "SpawnFilter", "TerrainFilter"] },
+    { "setting": "monument.tierPreferences",         "cls": "A", "via": "override",        "types": ["PlaceMonuments", "MonumentInfo"] },
+    { "setting": "monument.distanceRules",           "cls": "B", "via": "override",        "types": ["PlaceMonuments"] },
+    { "setting": "monument.amount",                  "cls": "A", "via": "override,folder", "types": ["PlaceMonuments"] },
+    { "setting": "monument.spacing",                 "cls": "B", "via": "override",        "types": ["PlaceMonumentsRoadside", "PlaceMonuments"] },
+    { "setting": "oilRig placements / position / biomePreference", "cls": "B", "via": "override", "types": ["PlaceMonumentsOffshore"] },
+    { "setting": "underwaterLabs.blocked / generate", "cls": "A", "via": "config",         "types": ["PlaceMonuments", "GenerateDungeonBase"] },
+    { "setting": "underwaterLabs.min/maxAmount",     "cls": "B", "via": "override",        "types": ["PlaceMonuments"] },
+    { "setting": "underwaterLabs.distanceRules",     "cls": "B", "via": "override",        "types": ["PlaceMonuments", "GenerateDungeonBase"] },
+    { "setting": "lakes/oases/canyons.blocked / generate", "cls": "A", "via": "config,folder,override", "types": ["PlaceMonuments"] },
+    { "setting": "lakes/oases/canyons.min/maxAmount", "cls": "B", "via": "override",       "types": ["PlaceMonuments"] },
+    { "setting": "blockedPrefabs (plain)",           "cls": "A", "via": "config,folder",   "types": [] }
+  ]
+}

@@ -176,7 +176,7 @@ fn actor_bounds_swings_the_local_box_not_the_vertices() {
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn actor_bounds_matches_every_captured_collider() {
-    let bytes = std::fs::read(crate::testkit::trace("25675327-1000-12345-procobj/procobj-meshes.bin")).unwrap();
+    let bytes = std::fs::read(crate::testkit::port_trace("1000-12345-procobj/procobj-meshes.bin")).unwrap();
     let objects = read_objects(&bytes).unwrap();
 
     let mut checked = 0;
@@ -198,7 +198,7 @@ fn actor_bounds_matches_every_captured_collider() {
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn physx_bounds_against_every_captured_collider() {
-    let bytes = std::fs::read(crate::testkit::trace("25675327-1000-12345-procobj/procobj-meshes.bin")).unwrap();
+    let bytes = std::fs::read(crate::testkit::port_trace("1000-12345-procobj/procobj-meshes.bin")).unwrap();
     let objects = read_objects(&bytes).unwrap();
     let gap = |a: Vec3, b: Vec3| (a.x - b.x).abs().max((a.y - b.y).abs()).max((a.z - b.z).abs());
     let (mut exact_corner, mut exact_physx, mut exact_unity, mut checked) = (0, 0, 0, 0);

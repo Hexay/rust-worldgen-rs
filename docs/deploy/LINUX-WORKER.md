@@ -131,9 +131,9 @@ way.
 
 ## Where this ran, and the blocker
 
-**The capture box is unreachable.** Three attempts over the session: `ssh -o ConnectTimeout=45` and
-ICMP both time out — not auth, not a changed key, no TCP at all. Its
-`/opt/mapx` install could not be inspected and the box's Debian 11 /
+**`dokploy-srv` is unreachable.** Three attempts over the session: `ssh -o ConnectTimeout=45` and
+ICMP both time out against 5.231.108.83 — not auth, not a changed key, no TCP at all. The
+`/opt/mapx` install described in the memory notes could not be inspected and the box's Debian 11 /
 glibc 2.31 environment was not exercised.
 
 Everything above was measured instead on **WSL2 Ubuntu (kernel 6.18, glibc 2.43, 16 cores, 7 GB)**

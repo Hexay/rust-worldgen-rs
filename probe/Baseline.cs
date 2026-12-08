@@ -91,6 +91,7 @@ namespace MapExplorer.WorldProbe
             Trace.Log("wrote " + prefabs.Count + " prefabs, " + paths.Count + " paths");
 
             MonumentDump.Finish();
+            Overrides.Flush();
 
             Trace.Finish();
         }
@@ -114,6 +115,12 @@ namespace MapExplorer.WorldProbe
             Add(result, "serializationVersion", () => WorldSerialization.CurrentVersion);
             Add(result, "biomeAxisAngle", () => TerrainMeta.BiomeAxisAngle);
             Add(result, "config", () => FieldWalker.Instances(global::World.Config));
+            // The readback above is the proof a config applied: WorldConfig logs a bad file and carries on.
+            Add(result, "configFile", () => ConVar.World.configFile);
+            Add(result, "configString", () => ConVar.World.configString);
+            Add(result, "overrides", Overrides.Summary);
+            Add(result, "custom", () => !string.IsNullOrEmpty(ConVar.World.configFile)
+                || !string.IsNullOrEmpty(ConVar.World.configString) || Overrides.Active);
             Add(result, "spawnTimings", () => SpawnTimings());
 
             return result;

@@ -138,7 +138,7 @@ fn smoothen_filter(topology: &Sampler, start: bool, points: &[Vec3], index: usiz
 ///
 /// Takes the topology map and its resolution rather than a `Sampler`, which is `!Sync` and the
 /// carve calls this from its workers; the read is `Sampler::get_topology_norm`'s.
-fn adjust_terrain_fade((topology, res): (&[i32], i32), norm_x: f32, norm_z: f32) -> f32 {
+pub(super) fn adjust_terrain_fade((topology, res): (&[i32], i32), norm_x: f32, norm_z: f32) -> f32 {
     match topology[(sample::index(norm_z, res) * res + sample::index(norm_x, res)) as usize] {
         t if (t & RIVER) != 0 => 0.0,
         t if (t & LAKE) != 0 => 0.5,

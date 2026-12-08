@@ -11,6 +11,10 @@ use crate::stagekit::{StageCtx, StageOut};
 use super::{assemble, base_dump, score, Origin, World, ONE};
 
 pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
+    let connection_type = ctx.fields.get("ConnectionType").and_then(crate::formats::json::Value::string);
+    if connection_type.unwrap_or("UnderwaterLab") == "UnderwaterLab" && !ctx.inputs.config.underwater_labs {
+        return Ok(crate::stagekit::unchanged(ctx));
+    }
     // `dungeon.json` is resolved first because it is the world-keyed one, and the rules dump is then
     // taken from beside it where possible — see [`link_rules_path`].
     // Absence, not failure — the same key the rest of the trace-free path uses. `dungeonrules.json`
@@ -57,6 +61,11 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
             &derived[0]
         }
     };
+    // `segmentsTotal` is built only inside the foreach over `DungeonBaseEntrances`.
+    if record.entrances.is_empty() {
+        crate::say!("  no underwater-lab entrance in this world — nothing to spawn");
+        return Ok(crate::stagekit::unchanged(ctx));
+    }
 
     let mut context = crate::stagekit::boundary(ctx);
     // Scoped so the sampler's borrow of `context` ends before `apply_all` needs it mutably. The

@@ -37,6 +37,9 @@ impl Env {
         if args.seed != 0 && args.seed != world_seed {
             return Err(format!("--seed {} disagrees with the trace's world seed {world_seed}", args.seed));
         }
+        let mut inputs = Inputs::from_env(args);
+        inputs.config = worldgen::formats::worldconfig::recorded(trace)?;
+        inputs.overrides = worldgen::runtime::overrides::recorded(trace)?;
         Ok(Env {
             size: args.size,
             position_y: args.position_y,
@@ -45,7 +48,7 @@ impl Env {
             // count cannot move a bit, and there is no reason to make the fast path opt-in.
             par: worldgen::runtime::par::Par::new(0),
             profile: worldgen::runtime::profile::Profile::shared(args.profile),
-            inputs: Inputs::from_env(args),
+            inputs,
             switches: Switches::from_env(args),
             debug: Debug::from_env(args),
             world_seed,

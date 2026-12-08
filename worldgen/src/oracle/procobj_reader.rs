@@ -81,8 +81,6 @@ impl Scales {
 /// 500, where an f32 ulp is 6.1e-5, and the world-to-vertex transform cancels two such numbers.
 #[derive(Debug)]
 pub(crate) struct Origins {
-    #[cfg_attr(not(test), allow(dead_code))] // read only by the capture tests
-    pub(crate) index: i32,
     pub(crate) x: (i32, i32),
     pub(crate) z: (i32, i32),
     /// `bounds.max.y`, the height every ray starts from.

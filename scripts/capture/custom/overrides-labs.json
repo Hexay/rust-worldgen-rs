@@ -1,0 +1,5 @@
+{
+  "format": "mapx-overrides/1",
+  "stages": [ { "type": "PlaceMonuments", "where": { "ResourceFolder": "monument/underwater_lab" },
+                "set": { "TargetCount": 3, "MinDistanceSameType": 2500 } } ]
+}

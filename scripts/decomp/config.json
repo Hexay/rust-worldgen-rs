@@ -47,10 +47,25 @@
     "TerrainHeightAdd",
     "TerrainHeightSet",
     "TerrainPlacementBlocked",
+    "TerrainSplatSet",
+    "TerrainSplatRemove",
 
     "ProceduralObject",
     "AddToAlphaMap",
-    "MaterialSetup"
+    "MaterialSetup",
+
+    "GenerateRailLift",
+    "DungeonGridBlocker",
+    "TerrainTopologyHierarchy",
+    "NearestOceanLandlockedJob",
+    "TerrainMap",
+    "DecorAlign",
+    "DecorFlip",
+    "DecorOffset",
+    "DecorRotate",
+    "DecorScale",
+    "DecorSwim",
+    "DecorTransform"
   ],
 
   "excludeTypes": [],

@@ -1,12 +1,25 @@
 //! `GenerateTextures` — the stage that copies the finished terrain maps into the `World` map
-//! dictionary, i.e. the stage that produces the `.map` file's payload.
+//! dictionary, i.e. the stage that produces the `.map` file's payload:
 //!
-//! <!-- spec: Assembly-CSharp/GenerateTextures#RunOnCache,Process @ 1007438dbbf0 -->
-//!
-//! `Process` has two arms. When the world is not cached it adds six maps by name, in the order
-//! height, splat, biome, topology, alpha, water, each the map's `ToByteArray`. When it is cached —
-//! the stage sets `RunOnCache` — it does the reverse for the height map only, loading it back from
-//! the stored `"height"` blob.
+//! ```csharp
+//! public override bool RunOnCache => true;
+//! public override void Process(uint seed)
+//! {
+//!     if (!World.Cached)
+//!     {
+//!         World.AddMap("height",   TerrainMeta.HeightMap.ToByteArray());
+//!         World.AddMap("splat",    TerrainMeta.SplatMap.ToByteArray());
+//!         World.AddMap("biome",    TerrainMeta.BiomeMap.ToByteArray());
+//!         World.AddMap("topology", TerrainMeta.TopologyMap.ToByteArray());
+//!         World.AddMap("alpha",    TerrainMeta.AlphaMap.ToByteArray());
+//!         World.AddMap("water",    TerrainMeta.WaterMap.ToByteArray());
+//!     }
+//!     else
+//!     {
+//!         TerrainMeta.HeightMap.FromByteArray(World.GetMap("height"));
+//!     }
+//! }
+//! ```
 //!
 //! `TerrainMap<T>.ToByteArray` is `src.Reinterpret<byte>(sizeof(T)).ToArray()` — a pure read of the
 //! map's source array. **No terrain state changes.** The `Cached` arm never runs during generation

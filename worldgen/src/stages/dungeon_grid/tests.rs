@@ -150,6 +150,54 @@ fn the_refusals_name_their_causes() {
     assert!(rails.contains("MonumentInfoPosition"), "{rails}");
 }
 
+/// `DungeonGridBlocker`: touched cells close unless within one cell of an entrance, and `IsDeadEnd`
+/// is true for an open blocker cell only when its BFS through blocker cells finds no open
+/// non-blocker cell (entrance cells are skipped, not passed through).
+#[test]
+fn a_blocker_closes_its_cells_and_ranks_dead_ends() {
+    use super::blockers::Blockers;
+    use crate::stagekit::dungeon::runfile::{Blocker, Entrance};
+    use crate::terrain::worldspacegrid::{Grid, Rounding};
+    use crate::unity::gjk::Bounds;
+
+    let grid = Grid::new(4500.0, 216.0, Rounding::Down);
+    let centre = grid.grid_to_world(5, 5);
+    let volume = Volume { center: centre, size: centre, local_position: centre, local_rotation: IDENTITY };
+    let entrance = Entrance {
+        name: "e".into(),
+        position: centre,
+        rotation: IDENTITY,
+        path_connects: Vec::new(),
+        volume,
+        link: prefab("l", 0, 1, 0).link.unwrap(),
+    };
+    // `cells` wide minus 10 m: touches exactly `cells` cells per axis around (5, 5).
+    let run = |cells: f32| {
+        let blocker = Blocker {
+            position: centre,
+            rotation: IDENTITY,
+            lossy_scale: v3(1.0, 1.0, 1.0),
+            bounds: Bounds::from_size(v3(0.0, 0.0, 0.0), v3(cells * 216.0 - 10.0, 1.0, cells * 216.0 - 10.0)),
+        };
+        let mut lattice = super::lattice::Lattice::new(grid, &[], &[]);
+        let blockers = Blockers::mark_and_close(&mut lattice, &[blocker], std::slice::from_ref(&entrance));
+        (lattice, blockers)
+    };
+    let walkable = |l: &super::lattice::Lattice, x, y| l.finder.is_walkable(crate::stagekit::pathfinder::point(x, y));
+
+    let (lattice, blockers) = run(3.0);
+    assert!(walkable(&lattice, 4, 5) && walkable(&lattice, 5, 5), "within one cell of the entrance stays open");
+    assert!(!walkable(&lattice, 4, 4), "a corner is two cells out and closes");
+    assert!(walkable(&lattice, 3, 5), "outside the box is untouched");
+    assert!(!blockers.is_dead_end(&lattice, 4, 5), "(3, 5) is an open non-blocker neighbour");
+    assert!(blockers.is_dead_end(&lattice, 4, 4), "closed");
+    assert!(blockers.is_dead_end(&lattice, -1, 5), "off-grid");
+
+    let (lattice, blockers) = run(5.0);
+    assert!(blockers.is_dead_end(&lattice, 4, 5), "every way out is a closed blocker cell or the entrance");
+    assert!(!blockers.is_dead_end(&lattice, 8, 5), "not a blocker cell");
+}
+
 /// `Quaternion.Euler(Vector3.zero)` is the identity, and the entrance's rotation goes through
 /// `Quaternion.Euler(rotation.eulerAngles)` — a round trip, not a copy. If that ever became a copy
 /// the link chains would start from a slightly different pose and nothing else would notice.

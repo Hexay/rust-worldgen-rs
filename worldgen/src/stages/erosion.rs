@@ -15,6 +15,8 @@
 //!   so the garbage is multiplied out. Zero-initialised here.
 
 mod diagnostics;
+#[cfg(feature = "gpu-cuda")]
+mod gpu;
 mod iterate;
 mod kernels;
 mod passes;
@@ -91,6 +93,37 @@ pub struct Input<'a> {
     pub freeze: Option<f32>,
     /// Which end-of-run products to materialise.
     pub keep: Keep,
+    /// Where the 512 iterations run. Changes speed, never bits.
+    pub backend: Backend,
+}
+
+/// Where the iteration loop runs. Setup and quantisation stay on the CPU either way.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Backend {
+    #[default]
+    Cpu,
+    /// CUDA, with `--features gpu-cuda`. Falls back to `Cpu` with a warning when the build lacks
+    /// the feature, no device loads, or the run asks for a diagnostic only the CPU kernels collect.
+    Gpu,
+}
+
+impl Backend {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "cpu" => Some(Backend::Cpu),
+            "gpu" => Some(Backend::Gpu),
+            _ => None,
+        }
+    }
+
+    /// `MAPX_EROSION=gpu|cpu`; unset is `Cpu`. How `generate` and `chain` select the GPU.
+    pub fn from_env() -> Self {
+        match std::env::var("MAPX_EROSION") {
+            Ok(name) => Backend::parse(&name)
+                .unwrap_or_else(|| panic!("MAPX_EROSION={name}: want cpu or gpu")),
+            Err(_) => Backend::Cpu,
+        }
+    }
 }
 
 /// End-of-run products a caller can decline. Nothing here changes a single bit of the simulation —
@@ -188,6 +221,9 @@ pub struct Output {
     pub iteration_hashes: Vec<[u64; 6]>,
     /// `(iteration, [height, water, angle, flux])` — the arrays the probe dumps, same order.
     pub iteration_dumps: Vec<(usize, [Vec<f32>; 4])>,
+    /// Device time of the 512 iterations when they ran on the GPU; `None` when they ran on the CPU,
+    /// which is how a caller that asked for [`Backend::Gpu`] learns it fell back.
+    pub device_seconds: Option<f64>,
     /// Per-pass wall time summed over all 512 iterations. Empty unless `Input::profile`.
     pub profile: Profile,
     /// Observed range of the `transport` cast arguments. Empty unless `Input::domains`.

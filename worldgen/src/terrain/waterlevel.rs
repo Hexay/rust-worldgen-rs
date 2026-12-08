@@ -37,19 +37,36 @@ pub(crate) fn overall_depth(sampler: &Sampler, water: &[i16], pos: Vec3) -> f32 
 
 /// `WaterLevel.GetWaterLevel(pos, waves: false)`.
 ///
-/// <!-- spec: Assembly-CSharp/WaterLevel#GetWaterLevel @ 9462c50837d6 -->
-///
-/// The water-map height at `pos`, lifted to the ocean level where it sits below that level on a cell
-/// carrying Ocean or Oceanside topology; anywhere else the map height is returned as it is. The game
-/// falls back to the terrain's base Y with no water map and treats a missing topology map as ocean
-/// everywhere; the port always has both.
+/// <!-- spec: Assembly-CSharp/WaterLevel -->
+/// ```csharp
+/// waves = waves && WaterSystem.Instance != null;
+/// float normX = TerrainMeta.NormalizeX(pos.x);
+/// float normZ = TerrainMeta.NormalizeZ(pos.z);
+/// float num = (TerrainMeta.WaterMap ? TerrainMeta.WaterMap.GetHeight(pos) : TerrainMeta.Position.y);
+/// float num2 = WaterSystem.OceanLevel;
+/// OceanSimulation oceanSimulation = (waves ? WaterSystem.Instance.GetOceanSimulation(pos) : null);
+/// if (waves)
+/// {
+///     num2 += oceanSimulation.MaxLevel();
+/// }
+/// if (num < num2 && (!TerrainMeta.TopologyMap || TerrainMeta.TopologyMap.GetTopology(normX, normZ, 384)))
+/// {
+///     float num3 = WaterSystem.OceanLevel;
+///     if (waves)
+///     {
+///         num3 += oceanSimulation.GetHeight(pos);
+///     }
+///     return Mathf.Max(num, num3);
+/// }
+/// return num;
+/// ```
 ///
 /// `waves` is false at every generation call site and `WaterSystem.Instance` is null besides, so both
-/// ocean-simulation branches — one raising the threshold, one raising the result — are dead here and
-/// are not modelled. The hash covers the whole body, so a change to either still shows up.
+/// `oceanSimulation` branches are dead here — quoted rather than elided so `decomp:rot` can check the
+/// whole body, since an elision is indistinguishable from the game having changed.
 ///
-/// The `Mathf.Max` always yields the ocean level, the branch having already required the map
-/// height to be below it — kept in the `max` form because that is the transcription and it stays correct if
+/// The `Mathf.Max` always yields the ocean level, the branch having already required
+/// `num < num2` — kept in the `max` form because that is the transcription and it stays correct if
 /// the ocean level ever moves. **Do not drop the clause**: without it a below-zero water map reads
 /// as no water at all, so the whole ocean becomes dry land, which downstream looks exactly like a
 /// working gate that happens to reject everything.

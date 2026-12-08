@@ -141,7 +141,7 @@ else {
     $mapDir = Join-Path $ServerDir "server/$identity"
 
     # No probe: its snapshots are hundreds of MB of buffers this measurement would then attribute to
-    # worldgen. Every other mod is moved aside for the same reason.
+    # worldgen. Talos mods are moved aside for the same reason.
     $harmony = Join-Path $ServerDir 'HarmonyMods'
     $parked = @()
     Get-ChildItem $harmony -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object {
@@ -157,7 +157,10 @@ else {
             '+server.identity', $identity,
             '+server.seed', "$Seed",
             '+server.worldsize', "$Size",
-            '+server.level', '"Procedural Map"'
+            '+server.level', '"Procedural Map"',
+            # Both default on since 26139947 and publish the map to files.facepunch.com.
+            '+server.autouploadmap', 'false',
+            '+server.autouploadmapimages', 'false'
         )
         $process = Start-Process -FilePath $exe -ArgumentList $arguments `
             -WorkingDirectory $ServerDir -PassThru
@@ -174,6 +177,8 @@ else {
         foreach ($p in $parked) { Move-Item $p.From $p.To -Force -ErrorAction SilentlyContinue }
     }
     $label = "RustDedicated (boot + full 91-stage generation)"
+    $uploads = @(Select-String -Path $log -Pattern 'uploaded to backend' -SimpleMatch -ErrorAction SilentlyContinue)
+    $uploads | ForEach-Object { Write-Host "UPLOADED: $($_.Line)" -ForegroundColor Red }
 }
 
 $cgroup = Get-CgroupPeak
@@ -216,4 +221,5 @@ if ($Json) {
     } | ConvertTo-Json | Set-Content $Json
 }
 
+if ($uploads) { Write-Host "  FAIL — the server uploaded to Facepunch's backend" -ForegroundColor Red; exit 1 }
 if ($peak.Finished) { exit 0 } else { exit 1 }

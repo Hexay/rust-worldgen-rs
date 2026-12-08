@@ -1,0 +1,4 @@
+{
+  "format": "mapx-overrides/1",
+  "statics": [ { "after": "GenerateRiverLayout:Process", "type": "TerrainMeta", "set": { "Path.Rivers[].Width": 16 } } ]
+}

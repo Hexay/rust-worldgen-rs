@@ -37,6 +37,16 @@ pub(super) fn snap_dungeon_entrance(
     true
 }
 
+/// `!prefab.HeightBlendOverlapsTopology(pos, rot, scale, mask)` — the first term of the block after
+/// the snap. See [`crate::prefab::terrainplacement::blend`].
+pub(super) fn height_blend_clear(prefab: &Prefab, sampler: &Sampler, pos: Vec3, rot: Quat, scale: Vec3) -> bool {
+    let Some(blend) = &prefab.height_blend else { return true };
+    !blend
+        .placements
+        .iter()
+        .any(|cells| cells.overlaps(sampler.terrain, sampler.topology, pos, rot, scale, blend.mask))
+}
+
 /// The rule arrays with no ported body (`ApplyWaterChecks`, `ApplyEnvironmentVolumeChecks`). Each
 /// begins `if (array.Length == 0) return true`; a prefab that does carry rules is counted into
 /// `skipped` rather than passed, so the stage reports as untested. See docs/spec/PLACEMENT-SPEC.md §4.

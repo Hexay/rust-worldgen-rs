@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
 description = "Bit-exact reimplementation of Rust's procedural world generator for one server build"
-license-file = "../LICENSE"
+license = "MIT"
 publish = false
 default-run = "worldgen"
 
@@ -20,6 +20,9 @@ path = "src/lab/main.rs"
 required-features = ["oracle"]
 
 [dependencies]
+# Only pulled in by `--features gpu-cuda`. Loads the driver and NVRTC at runtime, so a build with the
+# feature still starts on a machine without CUDA and falls back to the CPU kernels.
+cudarc = { version = "0.19", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-12090"] }
 
 # Only pulled in by `--features physx`, which compiles PhysX 4.1's own convex cooking source for
 # `cook-convex` (see `physx/convex.cpp`). The default build stays dependency-free and pure Rust —
@@ -39,6 +42,9 @@ physx = ["dep:cc"]
 # against real live/peak bytes. Off by default: the bit-exact path should carry no instrumentation
 # it does not need, and the placers allocate per candidate site.
 memprofile = []
+# Erosion's 512 iterations on an NVIDIA GPU, selected at runtime with MAPX_EROSION=gpu. Bit-exact
+# against the CPU kernels — see docs/perf/PERF-EROSION.md "GPU erosion".
+gpu-cuda = ["dep:cudarc"]
 
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"

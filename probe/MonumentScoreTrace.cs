@@ -1,50 +1,75 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
+using static MapExplorer.WorldProbe.ILAnchors;
 
 namespace MapExplorer.WorldProbe
 {
     /// <summary>
-    /// The per-candidate score stream inside PlaceMonuments.Process.
+    /// The per-candidate score stream inside PlaceMonuments.TryFindSpawn.
     ///
-    /// 81 final placements are one scalar per stage: they say the port is wrong, never whether
-    /// GetDistanceInfo, OBB.SqrDistance, Mathf.RoundToInt or the gate ordering made it wrong. Every
-    /// candidate that survives the distance gate emits one record here, so a port diffs its own
-    /// replay candidate by candidate — the same move that turned the RNG draw stream into an oracle
-    /// for five ported pieces at once. See PLACEMENT-SPEC §1 for the locals this names.
+    /// 81 final placements are one scalar per stage: they say the port is wrong, never whether the
+    /// distances, OBB.SqrDistance, Mathf.RoundToInt or the gate ordering made it wrong. This emits
+    /// one record per candidate so a port diffs its own replay candidate by candidate. See
+    /// PLACEMENT-SPEC §1.
     ///
     /// MAPX_MONUMENT_SCORE=&lt;count&gt; records up to that many candidates per PlaceMonuments stage
-    /// whose ResourceFolder is listed in MAPX_MONUMENT_FOLDER — the same scoping the draw stream
-    /// uses, so both cover the same set — and writes monument-scores-&lt;order&gt;.bin: eighteen
-    /// little-endian 4-byte fields per record, in order
+    /// whose ResourceFolder is listed in MAPX_MONUMENT_FOLDER (the draw stream's scoping) and writes
+    /// two parallel files, record i of one describing the same candidate as record i of the other.
+    ///
+    /// monument-scores-&lt;order&gt;.bin, unchanged since 25675327: eighteen little-endian 4-byte
+    /// fields per record,
     ///   u32 prefabId, i32 k, f32 posX, f32 posY, f32 posZ,
     ///   f32 rotX, f32 rotY, f32 rotZ, f32 rotW, f32 scaleX, f32 scaleY, f32 scaleZ,
     ///   f32 minDistanceSameType, f32 minDistanceDifferentType, f32 minDistanceDungeonEntrance,
     ///   i32 score, i32 bestBefore, i32 accepted.
-    /// prefabId and k (the 0..9999 candidate index) are the join key against a port's own replay;
-    /// pos/rot/scale are the candidate after ApplyDecorComponents, before the dungeon-entrance snap
-    /// moves it.
+    /// prefabId and k (the candidate index) are the join key; pos/rot/scale are the candidate after
+    /// ApplyDecorComponents, before anchors and the dungeon-entrance snap. rot and scale are the
+    /// only inputs to the distances that nothing else observes.
     ///
-    /// rot and scale are here because they are the only inputs to the distances below that nothing
-    /// else observes. The draw stream proves ApplyDecorComponents consumed the right randomness, not
-    /// that it turned it into the right quaternion, and the world dump only records the candidates
-    /// that were accepted. A one-ulp rotation on a rejected candidate is otherwise invisible until
-    /// it shows up as an unattributable one-ulp distance.
+    /// monument-score-gates-&lt;order&gt;.bin, new on 27148878: two i32 per record,
+    ///   i32 status (0 tier-rejected, never scored by the game; 1 TryGetDistanceScore false;
+    ///               2 TryGetDistanceScore true), i32 gameScore (its `out score`; 0 for status 0).
+    ///
+    /// <b>27148878 moved the distance work out of TryFindSpawn</b> (GetDistanceInfo is gone; see
+    /// research/2026-12-08-port-27148878/monuments-dungeon.md §1). The new chain runs
+    /// CheckTierPlacement BEFORE scoring, and TryGetDistanceScore exits early with a partial score
+    /// once it cannot beat the best. To keep the main file's meaning, its fields are what the old
+    /// GetDistanceInfo + inline score produced: the three minima are recomputed from the game's
+    /// own OBB/MonumentInfo/DungeonGridInfo.SqrDistance and the score from its own GetDistanceScore,
+    /// over every spawn, regardless of early exits. A record is emitted for exactly the old set —
+    /// every candidate that reaches the tier check and passes the old min-distance gate — so
+    /// tier-rejected candidates are still recorded (status 0). The game's own verdict and partial
+    /// score are what the gates file adds. Self-check, logged per stage: a status-2 gameScore must
+    /// equal the recomputed score, and no candidate the recomputed gate rejects may be accepted.
     /// </summary>
-    internal static class MonumentScoreTrace
+    internal static partial class MonumentScoreTrace
     {
-        private const int RecordBytes = 72;
-
         private static int _limit;
         private static StageScope _scope;
         private static int _count;
         private static int _acceptedOffset = -1;
-        private static MemoryStream _buffer;
-        private static BinaryWriter _writer;
+        private static int _mismatches;
+        private static MemoryStream _buffer, _gates;
+        private static BinaryWriter _writer, _gateWriter;
+
+        private static Func<float, PlaceMonuments.DistanceMode, float, int, int> _distanceScore;
+
+        // TryFindSpawn's arguments, stashed by its prefix for the IL hooks below.
+        private static PlaceMonuments _placer;
+        private static Prefab<MonumentInfo> _prefab;
+        private static IList _spawns;
+        private static float _minSame, _minDifferent;
+        private static int _priority;
+
+        // The candidate between the tier hook and the TryGetDistanceScore hook.
+        private static bool _pending, _gateRejected;
+        private static int _fullScore;
 
         internal static void Patch(Harmony harmony)
         {
@@ -55,24 +80,36 @@ namespace MapExplorer.WorldProbe
             _scope = new StageScope(Environment.GetEnvironmentVariable("MAPX_MONUMENT_FOLDER"),
                 "monument/military_bases");
 
-            // The candidate loop moved out of Process and into TryFindSpawn in the protocol-287
-            // build, alongside RelaxationTiers/PlacementRungs/PlaceRemainingMonuments. Transpiling
-            // Process there finds no anchor at all and runs unpatched, which is how
-            // 287-ue-1337-4500 came out with four full draw streams and four ZERO-length score
-            // streams. Whichever method carries the loop is the target; both are tried.
-            var target = AccessTools.Method(typeof(PlaceMonuments), "TryFindSpawn")
-                         ?? AccessTools.Method(typeof(PlaceMonuments), "Process", new[] { typeof(uint) });
-            if (target == null) { Trace.Warn("monument score: neither PlaceMonuments.TryFindSpawn nor .Process(uint) found"); return; }
-            Trace.Log("monument score: target is PlaceMonuments." + target.Name);
+            var target = AccessTools.Method(typeof(PlaceMonuments), "TryFindSpawn");
+            var scoreMethod = AccessTools.Method(typeof(PlaceMonuments), "GetDistanceScore");
+            var spawnInfo = AccessTools.Inner(typeof(PlaceMonuments), "SpawnInfo");
+            if (target == null || scoreMethod == null || spawnInfo == null)
+            {
+                Trace.Warn("monument score: PlaceMonuments.TryFindSpawn " + (target != null) + ", GetDistanceScore " +
+                           (scoreMethod != null) + ", SpawnInfo " + (spawnInfo != null) + " — not patched, score streams will be EMPTY");
+                return;
+            }
+            try
+            {
+                _distanceScore = (Func<float, PlaceMonuments.DistanceMode, float, int, int>)Delegate.CreateDelegate(
+                    typeof(Func<float, PlaceMonuments.DistanceMode, float, int, int>), scoreMethod);
+            }
+            catch (Exception ex) { Trace.Warn("monument score: GetDistanceScore signature changed — " + ex.Message); return; }
 
-            // NOT `_limit * RecordBytes`: that overflows int above a limit of ~29.8M and throws
-            // "Capacity must be positive", which the isolated patch loop catches — so a large
-            // -MonumentLimit silently produced full draw streams and NO score streams, and the audit
-            // blamed the env vars. MemoryStream grows on demand, so pre-sizing buys little; cap it.
+            if (!BindDistanceFields(spawnInfo))
+            {
+                Trace.Warn("monument score: a SpawnInfo/TerrainPath field is missing — not patched, score streams will be EMPTY");
+                return;
+            }
+
             const int maxPrealloc = 64 * 1024 * 1024;
-            _buffer = new MemoryStream(_limit < maxPrealloc / RecordBytes ? _limit * RecordBytes : maxPrealloc);
+            _buffer = new MemoryStream(_limit < maxPrealloc / 72 ? _limit * 72 : maxPrealloc);
             _writer = new BinaryWriter(_buffer);
+            _gates = new MemoryStream();
+            _gateWriter = new BinaryWriter(_gates);
             harmony.Patch(target,
+                prefix: new HarmonyMethod(AccessTools.Method(typeof(MonumentScoreTrace), nameof(Enter))),
+                postfix: new HarmonyMethod(AccessTools.Method(typeof(MonumentScoreTrace), nameof(Leave))),
                 transpiler: new HarmonyMethod(AccessTools.Method(typeof(MonumentScoreTrace), nameof(Transpiler))));
             Trace.Log("monument score: up to " + _limit + " candidates per stage during " + _scope.Describe());
         }
@@ -81,7 +118,9 @@ namespace MapExplorer.WorldProbe
         {
             if (_writer == null || !_scope.Enter(stage, component, order)) return;
             _buffer.SetLength(0);
+            _gates.SetLength(0);
             _count = 0;
+            _mismatches = 0;
             _acceptedOffset = -1;
         }
 
@@ -90,280 +129,167 @@ namespace MapExplorer.WorldProbe
             if (_writer == null || !_scope.Leave(stage, out var order)) return;
             _acceptedOffset = -1;
             Trace.WriteBytes(StageScope.FileName("monument-scores", order), _buffer.ToArray());
+            Trace.WriteBytes(StageScope.FileName("monument-score-gates", order), _gates.ToArray());
             Trace.Log("monument score: wrote " + _count + " candidates for order " + order);
+            if (_mismatches > 0)
+                Trace.Warn("monument score: order " + order + " — " + _mismatches + " candidate(s) where the game's " +
+                           "TryGetDistanceScore disagrees with the recomputed distance gate/score; the recomputation is stale");
+        }
+
+        private static void Enter(PlaceMonuments __instance, Prefab<MonumentInfo> prefab, object spawns,
+            float minDistanceSameType, float minDistanceDifferentType, int priorityScore)
+        {
+            _placer = __instance;
+            _prefab = prefab;
+            _spawns = spawns as IList;
+            _minSame = minDistanceSameType;
+            _minDifferent = minDistanceDifferentType;
+            _priority = priorityScore;
+            _pending = false;
+        }
+
+        private static void Leave()
+        {
+            _placer = null;
+            _prefab = null;
+            _spawns = null;
+            _pending = false;
         }
 
         /// <summary>
-        /// Injects <see cref="Score"/> before the `num9 &lt;= num7` gate and <see cref="Accepted"/>
-        /// after the `num7 = num9` store that admits a candidate.
-        ///
-        /// Every anchor is semantic, so the patch survives the stage being recompiled: the score
-        /// local is whichever int a Mathf.RoundToInt result is added to or subtracted from, the gate
-        /// is the `ble` that compares it against another int, the running best is that comparison's
-        /// right operand, the candidate index is what the 10 000-attempt loop condition compares, and
-        /// pos/prefab are whichever locals become SpawnInfo.position/.prefab.
+        /// Hooks the result of `component.CheckTierPlacement(...)` (<see cref="Tier"/>), the result of
+        /// `TryGetDistanceScore(..., num2, out score)` (<see cref="Scored"/>), and the `num2 = score`
+        /// store that admits a candidate (<see cref="Accepted"/>). Each injection dups the bool the
+        /// game is about to branch on, or sits before a store, so no branch target moves.
         /// </summary>
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
         {
             var code = new List<CodeInstruction>(instructions);
 
-            var getDistanceInfo = AccessTools.Method(typeof(PlaceMonuments), "GetDistanceInfo");
-            var distCall = getDistanceInfo == null ? -1 : IndexOfCall(code, getDistanceInfo);
-            var scoreStore = ScoreStore(code);
-            var posLoad = LoadOfLocalStoredInto(code, "SpawnInfo", "position");
-            var rotLoad = LoadOfLocalStoredInto(code, "SpawnInfo", "rotation");
-            var scaleLoad = LoadOfLocalStoredInto(code, "SpawnInfo", "scale");
-            var prefabLoad = LoadOfLocalStoredInto(code, "SpawnInfo", "prefab");
-            if (distCall < 0 || distCall + 1 >= code.Count || scoreStore < 0 || posLoad == null ||
-                rotLoad == null || scaleLoad == null || prefabLoad == null)
+            var tierCall = IndexOfCall(code, AccessTools.Method(typeof(MonumentInfo), "CheckTierPlacement"));
+            var distCall = IndexOfCall(code, AccessTools.Method(typeof(PlaceMonuments), "TryGetDistanceScore"));
+            var posLoad = LoadStoredInto(code, "SpawnInfo", "position", true);
+            var rotLoad = LoadStoredInto(code, "SpawnInfo", "rotation", true);
+            var scaleLoad = LoadStoredInto(code, "SpawnInfo", "scale", true);
+            var dungeonLoad = LoadStoredInto(code, "SpawnInfo", "dungeonEntrancePos", false);
+            // TryGetDistanceScore's last two arguments are `num2` (the running best) and `out score`.
+            var bestLoad = distCall >= 2 && IsLoad(code[distCall - 2]) ? Clone(code[distCall - 2]) : null;
+            var scoreLoad = distCall >= 1 && IsAddressLoad(code[distCall - 1]) ? LoadOf(code[distCall - 1]) : null;
+            var accept = bestLoad == null || scoreLoad == null ? -1
+                : Accept(code, LocalIndex(scoreLoad), LocalIndex(bestLoad), distCall);
+            if (tierCall < 0 || distCall < tierCall || posLoad == null || rotLoad == null || scaleLoad == null ||
+                dungeonLoad == null || bestLoad == null || scoreLoad == null || accept < 0)
             {
-                Trace.Warn("monument score: anchors not found (GetDistanceInfo " + distCall +
-                           ", score store " + scoreStore + ", pos " + (posLoad != null) +
-                           ", rot " + (rotLoad != null) + ", scale " + (scaleLoad != null) +
-                           ", prefab " + (prefabLoad != null) + ") — running unpatched");
+                Trace.Warn("monument score: anchors not found (CheckTierPlacement " + tierCall + ", TryGetDistanceScore " +
+                           distCall + ", pos " + (posLoad != null) + ", rot " + (rotLoad != null) + ", scale " +
+                           (scaleLoad != null) + ", dungeonPos " + (dungeonLoad != null) + ", best " + (bestLoad != null) +
+                           ", score " + (scoreLoad != null) + ", accept " + accept + ") — running unpatched, score streams will be EMPTY");
                 return code;
             }
 
-            var distLoad = LoadOf(code[distCall + 1]);
-            var scoreLoad = LoadOf(code[scoreStore]);
-            var scoreLocal = LocalIndex(code[scoreStore]);
-            var gate = Gate(code, scoreLocal);
-            if (distLoad == null || scoreLoad == null || gate < 0)
-            {
-                Trace.Warn("monument score: no distanceInfo/score load or no score gate — running unpatched");
-                return code;
-            }
-
-            var bestLoad = LoadOf(code[gate - 1]);
-            var bestLocal = LocalIndex(code[gate - 1]);
-            var accept = Accept(code, scoreLocal, bestLocal);
-            if (bestLoad == null || accept < 0)
-            {
-                Trace.Warn("monument score: no running-best local or no accept store — running unpatched");
-                return code;
-            }
-
-            var fields = new[] { "minDistanceSameType", "minDistanceDifferentType", "minDistanceDungeonEntrance" };
-            var distFields = new FieldInfo[fields.Length];
-            for (var i = 0; i < fields.Length; i++) distFields[i] = AccessTools.Field(getDistanceInfo.ReturnType, fields[i]);
-            if (Array.IndexOf(distFields, null) >= 0)
-            {
-                Trace.Warn("monument score: DistanceInfo field " + Array.IndexOf(distFields, null) +
-                           " missing — running unpatched");
-                return code;
-            }
-
-            var injected = new List<CodeInstruction>
-            {
-                Clone(prefabLoad), CandidateIndex(code), Clone(posLoad), Clone(rotLoad), Clone(scaleLoad),
-            };
-            foreach (var field in distFields)
-            {
-                injected.Add(Clone(distLoad));
-                injected.Add(new CodeInstruction(OpCodes.Ldfld, field));
-            }
-            injected.Add(Clone(scoreLoad));
-            injected.Add(Clone(bestLoad));
-            injected.Add(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(MonumentScoreTrace), nameof(Score))));
-
-            // Both calls go *after* the score local's load, so they leave that int on the stack and
-            // no branch target moves — which is what makes label rewriting unnecessary here.
-            // Descending, so the earlier insertion does not shift the later index.
+            // Descending, so an earlier insertion does not shift a later index.
             code.Insert(accept, new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(MonumentScoreTrace), nameof(Accepted))));
-            code.InsertRange(gate - 1, injected);
+            code.InsertRange(distCall + 1, new[]
+            {
+                new CodeInstruction(OpCodes.Dup), scoreLoad,
+                new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(MonumentScoreTrace), nameof(Scored))),
+            });
+            code.InsertRange(tierCall + 1, new[]
+            {
+                new CodeInstruction(OpCodes.Dup), CandidateIndex(code), posLoad, rotLoad, scaleLoad, dungeonLoad, Clone(bestLoad),
+                new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(MonumentScoreTrace), nameof(Tier))),
+            });
 
-            Trace.Log("monument score: gate at score local " + scoreLocal + ", best local " + bestLocal);
+            Trace.Log("monument score: hooked CheckTierPlacement, TryGetDistanceScore (best local " +
+                      LocalIndex(bestLoad) + ", score local " + LocalIndex(scoreLoad) + ") and the accept store");
             return code;
         }
 
-        /// <summary>
-        /// The store that accumulates a candidate's score, which names the score local.
-        ///
-        /// Two spellings, because the stage has compiled to both. Inline —
-        /// `num9 -= Mathf.RoundToInt(...)` — while the loop lived in Process; and hoisted —
-        /// `int num6 = Mathf.RoundToInt(...); … num4 -= num6` — in TryFindSpawn, where the Min/Max
-        /// branch uses the rounded value twice so Roslyn gives it a local of its own and the
-        /// RoundToInt call is no longer adjacent to the accumulate.
-        ///
-        /// The looser second rule is kept honest by requiring the local it names to also have a
-        /// `ble` gate against another local: that is the `num4 &lt;= num2` reject, and no other
-        /// self-accumulating int in the method has one.
-        /// </summary>
-        private static int ScoreStore(List<CodeInstruction> code)
+        /// <summary>The `num2 = score` store after TryGetDistanceScore.</summary>
+        private static int Accept(List<CodeInstruction> code, int scoreLocal, int bestLocal, int from)
         {
-            for (var i = 0; i + 2 < code.Count; i++)
-            {
-                if (!(code[i].operand is MethodInfo method)) continue;
-                if (method.Name != "RoundToInt" || method.DeclaringType != typeof(Mathf)) continue;
-                if (code[i + 1].opcode != OpCodes.Sub && code[i + 1].opcode != OpCodes.Add) continue;
-                if (IsStore(code[i + 2]) && LocalIndex(code[i + 2]) >= 0 &&
-                    Gate(code, LocalIndex(code[i + 2])) >= 0) return i + 2;
-            }
-            // `ldloc X; ldloc Y; add|sub; stloc X`.
-            for (var i = 3; i < code.Count; i++)
-            {
-                if (!IsStore(code[i])) continue;
-                var local = LocalIndex(code[i]);
-                if (local < 0) continue;
-                if (code[i - 1].opcode != OpCodes.Sub && code[i - 1].opcode != OpCodes.Add) continue;
-                if (!IsLoad(code[i - 3]) || LocalIndex(code[i - 3]) != local) continue;
-                if (Gate(code, local) >= 0) return i;
-            }
+            for (var i = from + 1; i < code.Count; i++)
+                if (IsStore(code[i]) && LocalIndex(code[i]) == bestLocal &&
+                    IsLoad(code[i - 1]) && LocalIndex(code[i - 1]) == scoreLocal) return i;
             return -1;
         }
 
-        /// <summary>The `num9 &lt;= num7` branch: a ble whose left operand is the score local.</summary>
-        private static int Gate(List<CodeInstruction> code, int scoreLocal)
-        {
-            for (var i = 2; i < code.Count; i++)
-            {
-                if (code[i].opcode != OpCodes.Ble && code[i].opcode != OpCodes.Ble_S) continue;
-                if (!IsLoad(code[i - 2]) || LocalIndex(code[i - 2]) != scoreLocal) continue;
-                if (IsLoad(code[i - 1]) && LocalIndex(code[i - 1]) >= 0) return i;
-            }
-            return -1;
-        }
-
-        /// <summary>The `num7 = num9` store in the accept block.</summary>
-        private static int Accept(List<CodeInstruction> code, int scoreLocal, int bestLocal)
-        {
-            for (var i = 1; i + 1 < code.Count; i++)
-            {
-                if (!IsStore(code[i]) || LocalIndex(code[i]) != bestLocal) continue;
-                if (IsLoad(code[i - 1]) && LocalIndex(code[i - 1]) == scoreLocal) return i;
-            }
-            return -1;
-        }
-
-        /// <summary>
-        /// The candidate counter is whatever the attempt loop's condition compares. Two spellings:
-        /// the literal `i &lt; 10000` the loop had while it lived in Process, and `i &lt; attempts`
-        /// now that TryFindSpawn takes the bound as a parameter. Best effort: a missing k costs one
-        /// join column, not the capture.
-        /// </summary>
+        /// <summary>The attempt loop's `i &lt; attempts` counter. Best effort: a missing k costs a join column.</summary>
         private static CodeInstruction CandidateIndex(List<CodeInstruction> code)
         {
             for (var i = 1; i + 1 < code.Count; i++)
             {
                 if (code[i + 1].opcode != OpCodes.Blt && code[i + 1].opcode != OpCodes.Blt_S) continue;
-                var literal = code[i].opcode == OpCodes.Ldc_I4 && code[i].operand is int bound && bound == 10000;
-                if (!literal && !IsArgLoad(code[i])) continue;
+                if (!IsArgLoad(code[i])) continue;
                 if (IsLoad(code[i - 1]) && LocalIndex(code[i - 1]) >= 0) return Clone(code[i - 1]);
             }
+            Trace.Warn("monument score: attempt counter not found — k is -1 in every record");
             return new CodeInstruction(OpCodes.Ldc_I4_M1);
         }
 
-        /// <summary>
-        /// A clone of the load feeding a stfld of the named field.
-        ///
-        /// Arguments count, not just locals: `spawnInfo.prefab = prefab` reads a *parameter* in
-        /// TryFindSpawn where it read a local in Process, and requiring a local here is what made
-        /// the whole transpiler bail with "prefab False" on the protocol-287 build. The result is
-        /// only ever cloned onto the stack, so it needs no slot index.
-        /// </summary>
-        private static CodeInstruction LoadOfLocalStoredInto(List<CodeInstruction> code, string ownerType, string field)
-        {
-            for (var i = 1; i < code.Count; i++)
-            {
-                if (code[i].opcode != OpCodes.Stfld) continue;
-                if (!(code[i].operand is FieldInfo target) || target.Name != field) continue;
-                if (target.DeclaringType == null || target.DeclaringType.Name != ownerType) continue;
-                if (IsLoad(code[i - 1]) && LocalIndex(code[i - 1]) >= 0) return Clone(code[i - 1]);
-                if (IsArgLoad(code[i - 1])) return Clone(code[i - 1]);
-            }
-            return null;
-        }
-
-        /// <summary>`ldarg`/`ldarg.N`/`ldarg.s`, but never `ldarga` — that pushes an address.</summary>
-        private static bool IsArgLoad(CodeInstruction instruction)
-        {
-            var name = instruction.opcode.Name ?? "";
-            return name.StartsWith("ldarg", StringComparison.Ordinal) &&
-                   !name.StartsWith("ldarga", StringComparison.Ordinal);
-        }
-
-        /// <summary>The ldloc matching a stloc, in whatever short/long form the store used.</summary>
-        private static CodeInstruction LoadOf(CodeInstruction store)
-        {
-            if (store.opcode == OpCodes.Stloc_0) return new CodeInstruction(OpCodes.Ldloc_0);
-            if (store.opcode == OpCodes.Stloc_1) return new CodeInstruction(OpCodes.Ldloc_1);
-            if (store.opcode == OpCodes.Stloc_2) return new CodeInstruction(OpCodes.Ldloc_2);
-            if (store.opcode == OpCodes.Stloc_3) return new CodeInstruction(OpCodes.Ldloc_3);
-            if (store.opcode == OpCodes.Stloc_S) return new CodeInstruction(OpCodes.Ldloc_S, store.operand);
-            if (store.opcode == OpCodes.Stloc) return new CodeInstruction(OpCodes.Ldloc, store.operand);
-            return IsLoad(store) ? Clone(store) : null;
-        }
-
-        private static CodeInstruction Clone(CodeInstruction instruction) =>
-            new CodeInstruction(instruction.opcode, instruction.operand);
-
-        private static int IndexOfCall(List<CodeInstruction> code, MethodInfo method)
-        {
-            for (var i = 0; i < code.Count; i++)
-                if (code[i].operand is MethodInfo called &&
-                    called.Name == method.Name && called.DeclaringType == method.DeclaringType) return i;
-            return -1;
-        }
-
-        private static bool IsLoad(CodeInstruction instruction)
-        {
-            var name = instruction.opcode.Name ?? "";
-            return name.StartsWith("ldloc", StringComparison.Ordinal) &&
-                   !name.StartsWith("ldloca", StringComparison.Ordinal);
-        }
-
-        private static bool IsStore(CodeInstruction instruction) =>
-            (instruction.opcode.Name ?? "").StartsWith("stloc", StringComparison.Ordinal);
-
-        private static int LocalIndex(CodeInstruction instruction)
-        {
-            var name = instruction.opcode.Name ?? "";
-            if (name.StartsWith("ldloc.", StringComparison.Ordinal) ||
-                name.StartsWith("stloc.", StringComparison.Ordinal))
-            {
-                if (int.TryParse(name.Substring(6), out var inline)) return inline;
-            }
-            if (instruction.operand is LocalBuilder builder) return builder.LocalIndex;
-            if (instruction.operand is int index) return index;
-            if (instruction.operand is byte small) return small;
-            return -1;
-        }
-
-        internal static void Score(object prefab, int k, Vector3 pos, Quaternion rot, Vector3 scale,
-            float minSameType, float minDifferentType, float minDungeonEntrance, int score, int bestBefore)
+        internal static void Tier(bool passed, int k, Vector3 pos, Quaternion rot, Vector3 scale, Vector3 dungeonPos, int best)
         {
             _acceptedOffset = -1;
-            if (!_scope.Active || _count >= _limit) return;
-            _count++;
+            _pending = false;
+            _gateRejected = false;
+            if (!_scope.Active || _prefab == null || _count >= _limit) return;
 
-            _writer.Write((prefab as Prefab)?.ID ?? 0u);
+            Distances(pos, rot, scale, dungeonPos, out var same, out var different, out var dungeon);
+            var entrance = _prefab.Component.DungeonEntrance;
+            if (Root(same) < _minSame || Root(different) < _minDifferent ||
+                (entrance != null && Root(dungeon) < entrance.MinDistance))
+            {
+                _gateRejected = true;
+                return;
+            }
+
+            _fullScore = _priority + _distanceScore(same, _placer.DistanceSameType, 2f, _priority)
+                                   + _distanceScore(different, _placer.DistanceDifferentType, 1f, _priority);
+            _count++;
+            _writer.Write(_prefab.ID);
             _writer.Write(k);
-            _writer.Write(pos.x);
-            _writer.Write(pos.y);
-            _writer.Write(pos.z);
+            Write(pos);
             _writer.Write(rot.x);
             _writer.Write(rot.y);
             _writer.Write(rot.z);
             _writer.Write(rot.w);
-            _writer.Write(scale.x);
-            _writer.Write(scale.y);
-            _writer.Write(scale.z);
-            _writer.Write(minSameType);
-            _writer.Write(minDifferentType);
-            _writer.Write(minDungeonEntrance);
-            _writer.Write(score);
-            _writer.Write(bestBefore);
+            Write(scale);
+            _writer.Write(Root(same));
+            _writer.Write(Root(different));
+            _writer.Write(Root(dungeon));
+            _writer.Write(_fullScore);
+            _writer.Write(best);
             _writer.Write(0);
-            _acceptedOffset = (int)_buffer.Position - 4;
+            if (passed) { _pending = true; return; }
+            _gateWriter.Write(0);
+            _gateWriter.Write(0);
         }
 
-        /// Patches the flag in place rather than buffering the record: acceptance is only known
-        /// several gates later, and no other candidate is written in between.
+        internal static void Scored(bool result, int gameScore)
+        {
+            if (_gateRejected && result) _mismatches++;
+            if (!_pending) return;
+            _pending = false;
+            if (result && gameScore != _fullScore) _mismatches++;
+            _gateWriter.Write(result ? 2 : 1);
+            _gateWriter.Write(gameScore);
+            if (result) _acceptedOffset = (int)_buffer.Position - 4;
+        }
+
+        /// Patches the flag in place: acceptance is only known several gates later, and no other
+        /// candidate is written in between.
         internal static void Accepted()
         {
             if (_acceptedOffset < 0) return;
             _buffer.GetBuffer()[_acceptedOffset] = 1;
             _acceptedOffset = -1;
+        }
+
+        private static void Write(Vector3 v)
+        {
+            _writer.Write(v.x);
+            _writer.Write(v.y);
+            _writer.Write(v.z);
         }
     }
 }

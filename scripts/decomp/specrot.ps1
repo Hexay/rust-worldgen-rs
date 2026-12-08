@@ -37,33 +37,32 @@ function Get-TaggedBlocks {
     $lines = Get-Content $Path | ForEach-Object { $_ -replace '^\s*//[/!]\s?', '' }
     $blocks = [Collections.Generic.List[object]]::new()
     for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -notmatch $SpecTagRe) { continue }
-        $asm = $Matches[1]; $type = $Matches[2]; $member = $Matches[3]; $hash = $Matches[4]
-        if ($hash) {
-            $blocks.Add([pscustomobject]@{ Line = $i + 1; Assembly = $asm; Type = $type; Member = $member; Body = $null; Hash = $hash })
-            continue
-        }
+        if ($lines[$i] -notmatch '^\s*<!--\s*spec:\s*([^/\s]+)/([A-Za-z0-9_.]+?)(?:#(\S+))?\s*-->\s*$') { continue }
+        $asm = $Matches[1]; $type = $Matches[2]; $member = $Matches[3]
         $j = $i + 1
         while ($j -lt $lines.Count -and $lines[$j].Trim() -eq '') { $j++ }
         if ($j -ge $lines.Count -or $lines[$j] -notmatch '^```') {
-            $blocks.Add([pscustomobject]@{ Line = $i + 1; Assembly = $asm; Type = $type; Member = $member; Body = $null; Hash = $null })
+            $blocks.Add([pscustomobject]@{ Line = $i + 1; Assembly = $asm; Type = $type; Member = $member; Body = $null })
             continue
         }
         $body = [Collections.Generic.List[string]]::new()
         for ($k = $j + 1; $k -lt $lines.Count -and $lines[$k] -notmatch '^```'; $k++) { $body.Add($lines[$k]) }
-        $blocks.Add([pscustomobject]@{ Line = $i + 1; Assembly = $asm; Type = $type; Member = $member; Body = ($body -join "`n"); Hash = $null })
+        $blocks.Add([pscustomobject]@{ Line = $i + 1; Assembly = $asm; Type = $type; Member = $member; Body = ($body -join "`n") })
     }
     $blocks
 }
 
 $typeCache = @{}
-function Get-TypeText {
+function Get-TypeSource {
     param([string]$Assembly, [string]$Type)
     $key = "$Assembly/$Type"
-    if (-not $typeCache.ContainsKey($key)) {
-        $hit = Find-TypeFile $decomp $Assembly $Type
-        $typeCache[$key] = if ($hit) { Get-Content $hit.FullName -Raw } else { $null }
+    if ($typeCache.ContainsKey($key)) { return $typeCache[$key] }
+    $asmDir = Join-Path $decomp $Assembly
+    $hit = $null
+    if (Test-Path $asmDir) {
+        $hit = Get-ChildItem $asmDir -Recurse -Filter "$Type.cs" | Select-Object -First 1
     }
+    $typeCache[$key] = if ($hit) { Get-NormalizedCode (Get-Content $hit.FullName -Raw) } else { $null }
     $typeCache[$key]
 }
 
@@ -106,30 +105,16 @@ foreach ($entry in (Resolve-SpecDocs $cfg.specDocs $repo)) {
     foreach ($b in $blocks) {
         $checked++
         $name = if ($b.Member) { "$($b.Type)#$($b.Member)" } else { $b.Type }
-        if (-not $b.Body -and -not $b.Hash) {
+        if (-not $b.Body) {
             Write-Host ('  {0,-46} BROKEN TAG (no fence follows, line {1})' -f $name, $b.Line) -ForegroundColor Red
             $broken++; continue
         }
-        $text = Get-TypeText $b.Assembly $b.Type
-        if (-not $text) {
+        $src = Get-TypeSource $b.Assembly $b.Type
+        if (-not $src) {
             Write-Host ('  {0,-46} TYPE GONE from {1}' -f $name, $b.Assembly) -ForegroundColor Red
             $stale++; continue
         }
-        if ($b.Hash) {
-            $members = if ($b.Member) { $b.Member -split ',' } else { @() }
-            $now = Get-MemberHash $text $members
-            if ($now -eq $b.Hash) {
-                Write-Host ('  {0,-46} ok (hash)' -f $name) -ForegroundColor DarkGray
-                $ok++
-            }
-            else {
-                $what = if ($now) { "body changed, now $now" } else { 'member gone' }
-                Write-Host ('  {0,-46} STALE (line {1}): {2}' -f $name, $b.Line, $what) -ForegroundColor Red
-                $stale++
-            }
-            continue
-        }
-        $r = Test-QuoteChunks -Body $b.Body -TypeSource (Get-NormalizedCode $text)
+        $r = Test-QuoteChunks -Body $b.Body -TypeSource $src
         if ($r.Ok -and $r.Kind -eq 'Renamed') {
             Write-Host ('  {0,-46} ok (decompiler local renumbering only)' -f $name) -ForegroundColor DarkGray
             $renamed++; $ok++

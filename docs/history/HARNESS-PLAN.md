@@ -24,7 +24,7 @@ does not. The capture would be:
 
 ```powershell
 $env:MAPX_SNAPSHOT_FULL = '1'
-pwsh -File scripts\probe-run.ps1 `
+pwsh -File C:\Users\Hexay\rust-map-explorer\rust-seed-reversal\scripts\probe-run.ps1 `
     -Seed 12345 -Size 1000 -Name 1000-12345-all -TimeoutMinutes 60
 # with probe-run.ps1's default-profile MAPX_SNAPSHOT changed from the six names to '*'
 ```
@@ -230,7 +230,7 @@ One blocking probe bug (§4) stands between here and a 91-boundary capture.
 3. **Capture size 1000 first** (~1 min of extra I/O, 0.85 GiB deduped) and audit that
    `snapshots/` holds 91 pairs and `stages.json` 91 ProceduralComponent records:
    ```
-   pwsh -File scripts\probe-run.ps1 `
+   pwsh -File C:\Users\Hexay\rust-map-explorer\rust-seed-reversal\scripts\probe-run.ps1 `
        -Seed 12345 -Size 1000 -Name 1000-12345-all -AllStages -TimeoutMinutes 60
    ```
 4. **Land every shared Rust edit in one commit before spawning agents:** widen `Context` with

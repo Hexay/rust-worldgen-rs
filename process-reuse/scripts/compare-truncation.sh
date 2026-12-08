@@ -78,12 +78,17 @@ generate() {
     env -u MAPX_BARRIER -u MAPX_RERUN MAPX_HASH=1 MAPX_RERUN_STAGEHASH=1 MAPX_STAGES="$spec" \
         ./RustDedicated -batchmode -nographics -logfile "$WORK/$tag.server.log" \
         +server.identity "mapx-$tag" +server.seed "$SEED" +server.worldsize "$SIZE" \
-        +server.level "Procedural Map" > /dev/null 2>&1 &
+        +server.level "Procedural Map" +server.autouploadmap false +server.autouploadmapimages false \
+        > /dev/null 2>&1 &
     local pid=$!
 
     wait_for "DONE" "$GEN_TICKS" "$pid" "$WORK/$tag.server.log"
     local rc=$?
     kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    if plain "$WORK/$tag.server.log" | grep 'uploaded to backend'; then
+        echo "  FAIL: the server uploaded to Facepunch's backend despite +server.autouploadmap(images) false"
+        return 1
+    fi
     if [ $rc -ne 0 ]; then
         echo "  FAIL rc=$rc — last generation steps:"
         grep -E '^\[[0-9.]+s\]' "$WORK/$tag.server.log" 2>/dev/null | tail -6 | sed 's/^/    /'

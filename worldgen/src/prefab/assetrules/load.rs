@@ -62,11 +62,14 @@ pub(crate) struct LoadedPrefab {
 /// is an error rather than a silent pass: a gate the port skips turns a reject into an accept, and
 /// the stage would then score as a wrong answer rather than as an unported one. `PlaceDecorUniform`
 /// runs four gates that `PathList.SpawnObject` does not, so the set is per call path.
+///
+/// Members `config`'s prefab filter removes are dropped first, as `FindPrefabNames` does.
 pub(crate) fn load_folder(
     rules: &AssetRules,
     folder: &str,
     use_probabilities: bool,
     evaluated: &[&str],
+    config: &crate::runtime::config::WorldConfig,
 ) -> Result<Vec<LoadedPrefab>, String> {
     let full = if folder.starts_with("assets/") {
         folder.to_string()
@@ -77,6 +80,7 @@ pub(crate) fn load_folder(
     rules
         .folder(&full, use_probabilities)?
         .into_iter()
+        .filter(|prefab| config.allows(&full, &prefab.name))
         .map(|prefab| {
             for key in RULE_KEYS {
                 if !evaluated.contains(&key) && !prefab.rule(key).is_empty() {

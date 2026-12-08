@@ -78,6 +78,7 @@ pub fn run(args: &Args) -> usize {
         // 134 MB at size 4500 — the cost path is the seed-search path, so it declines them.
         freeze: args.freeze,
         keep: stages::erosion::Keep::HEIGHT_ONLY,
+        backend: args.erosion,
     });
     rows.push(Row {
         stage: "GenerateErosion",

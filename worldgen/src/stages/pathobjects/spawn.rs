@@ -12,6 +12,7 @@ use crate::unity::quat::Quat;
 use crate::math::seed;
 use crate::prefab::spawnfilter::SpawnFilter;
 use crate::prefab::terrainmodifier;
+use crate::prefab::terrainfootprint::HeightMap;
 use crate::prefab::terrainplacement;
 use crate::unity::Vec3;
 
@@ -60,6 +61,19 @@ pub(super) fn spawn_chosen(
         }
     }
 
+    // 27148878: `HeightBlendOverlapsTopology(.., RIVER)`, then `CheckTerrainFootprint`, then
+    // `FillTerrainFootprint` — all on the pre-`AddPrefab` rotation, and a reject records nothing.
+    if height_blend_overlaps_river(world, prefab, pos, rot, scale) {
+        return false;
+    }
+    if let Some(footprint) = world.footprints.get(&prefab.id) {
+        let map = HeightMap { terrain: world.terrain, height: &world.maps.height };
+        if !footprint.check(&map, pos, rot, scale) {
+            return false;
+        }
+        footprint.fill(world.terrain, &mut world.maps.height, pos, rot, scale);
+    }
+
     // `World.AddPrefab` re-derives the rotation before spawning:
     //
     //     rotation = Quaternion.Euler(rotation.eulerAngles);
@@ -96,6 +110,20 @@ pub(super) fn spawn_chosen(
         scale,
     });
     true
+}
+
+/// `HeightBlendOverlapsTopology(pos, rot, scale, 16384)` — River, hard-coded in `PathList`. See
+/// [`terrainplacement::blend`].
+fn height_blend_overlaps_river(world: &World, prefab: &LoadedPrefab, pos: Vec3, rot: Quat, scale: Vec3) -> bool {
+    const RIVER: i32 = 16384;
+    prefab.placements.iter().any(|placement| {
+        let blend = Some(placement.guids.blendmap.as_str())
+            .filter(|guid| !guid.is_empty())
+            .and_then(|guid| world.textures.get(guid));
+        terrainplacement::blend::BlendCells::new(placement, blend).is_some_and(|cells| {
+            cells.overlaps(world.terrain, &world.maps.topology, pos, rot, scale, RIVER)
+        })
+    })
 }
 
 /// `Spline ? GetPointCubicHermite(d) : GetPoint(d)` — which sampler a path uses is scene state.

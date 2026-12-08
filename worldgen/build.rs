@@ -22,8 +22,6 @@ const TEST_INPUTS: &[(&str, &[&str])] = &[
             "MAPX_PATH_CONNECTS",
         ],
     ),
-    ("procobj_replay", &["MAPX_PROCOBJ_REPLAY"]),
-    ("procobj_water", &["MAPX_PROCOBJ_WATER_CAPTURE"]),
 ];
 
 fn main() {
@@ -34,13 +32,27 @@ fn main() {
     println!("cargo:rustc-env=MAPX_SRC_DIR={}", src.display());
     println!("cargo:rerun-if-changed=src");
 
+    port_build();
+
     // A test that reads one of these is `ignore`d unless it is named at build time; see `src/testkit.rs`.
     for (cfg, vars) in TEST_INPUTS {
         println!("cargo:rustc-check-cfg=cfg({cfg})");
         for var in *vars {
             println!("cargo:rerun-if-env-changed={var}");
         }
-        if vars.iter().all(|var| std::env::var_os(var).is_some()) {
+        let missing: Vec<String> = vars
+            .iter()
+            .filter_map(|var| std::env::var_os(var).map(|path| (var, std::path::PathBuf::from(path))))
+            .filter(|(_, path)| !path.exists())
+            .map(|(var, path)| format!("{var}={}", path.display()))
+            .collect();
+        if !missing.is_empty() {
+            // Not watched: cargo treats a missing rerun-if-changed path as dirty and rebuilds the crate every run.
+            println!(
+                "cargo:warning=cfg({cfg}) off, its tests ignored: {} does not exist. Once it does, touch worldgen/build.rs",
+                missing.join(", ")
+            );
+        } else if vars.iter().all(|var| std::env::var_os(var).is_some()) {
             println!("cargo:rustc-cfg={cfg}");
         }
     }
@@ -72,6 +84,24 @@ fn main() {
             .warnings(false)
             .compile("physxconvex");
     }
+}
+
+/// `../port-build.env` as `MAPX_PORT_BUILD` and `MAPX_DEFAULT_SERVER_DIR`. The file, not the
+/// environment: runtime `RUST_SERVER_DIR` still overrides the default in `cli/env.rs`.
+fn port_build() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../port-build.env");
+    println!("cargo:rerun-if-changed={}", path.display());
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let value = |key: &str| {
+        text.lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .filter_map(|line| line.trim().split_once('='))
+            .find(|(k, _)| k.trim() == key)
+            .map(|(_, v)| v.trim().to_string())
+            .unwrap_or_else(|| panic!("{} has no {key}", path.display()))
+    };
+    println!("cargo:rustc-env=MAPX_PORT_BUILD={}", value("PORT_BUILD"));
+    println!("cargo:rustc-env=MAPX_DEFAULT_SERVER_DIR={}", value("RUST_SERVER_DIR"));
 }
 
 #[cfg(feature = "physx")]

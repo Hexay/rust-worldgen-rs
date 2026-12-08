@@ -4,7 +4,7 @@
 //! environment-volume scene, the dungeon entrance lists. Only a probe dump holds them, and no trace
 //! runs every dump.
 //!
-//! It does not need its own. Worldgen is deterministic in `(seed, salt, size, build)`, which is the
+//! It does not need its own. Worldgen is deterministic in `(seed, salt, size, build, settings)`, which is the
 //! premise the whole port rests on, so two captures of the same world hold the same run state —
 //! up to the sign of a zero, which is [`NegativeZeroConverter`](../../../probe/Numbers.cs)
 //! arriving, not the world moving.
@@ -37,14 +37,17 @@ mod tests;
 /// usable.
 ///
 /// `seedIdentifier` is `<world-config hash>_<build>_<run name>`. The run name is the one part that
-/// differs between two captures of the same world, so it is dropped and the rest — which pins the
-/// world config and the game build — is kept.
+/// differs between two captures of the same world, so it is dropped and the rest is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Vintage {
     pub(crate) seed: i64,
     pub(crate) salt: i64,
     pub(crate) size: i64,
     pub(crate) build: String,
+    /// `world.json`'s `config` and `overrides` for a `custom: true` capture, `None` for vanilla.
+    /// The `seedIdentifier` hash does not move with `+world.configfile` (one hash across the 26139947
+    /// cfg/ovr captures), so without this a custom capture would pass for the vanilla world.
+    pub(crate) custom: Option<String>,
 }
 
 impl Vintage {
@@ -101,13 +104,17 @@ pub(crate) fn same_build_first(trace: &Path, dumps: &mut [PathBuf]) {
 /// `world.json` and the four members read below all precede it. [`crate::oracle::spawndump`] is the one reader that wants the key and parses its
 /// own copy.
 fn read_vintage(trace: &Path) -> Result<Vintage, String> {
+    vintage_from(&trace.join("world.json"), &world_head(trace)?)
+}
+
+/// `world.json`'s top-level members, `spawnTimings` left out — see [`read_vintage`].
+pub(crate) fn world_head(trace: &Path) -> Result<Value, String> {
     let path = trace.join("world.json");
-    if let Some(found) = head_before_spawn_timings(&path).and_then(|root| vintage_from(&path, &root).ok()) {
-        return Ok(found);
+    if let Some(root) = head_before_spawn_timings(&path) {
+        return Ok(root);
     }
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let root = json::parse_skipping(&text, &["spawnTimings"]).map_err(|e| format!("{}: {e}", path.display()))?;
-    vintage_from(&path, &root)
+    json::parse_skipping(&text, &["spawnTimings"]).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn vintage_from(path: &Path, root: &Value) -> Result<Vintage, String> {
@@ -120,6 +127,10 @@ fn vintage_from(path: &Path, root: &Value) -> Result<Vintage, String> {
         salt: number("salt")?,
         size: number("size")?,
         build: identifier.rsplit_once('_').map_or(identifier, |(head, _)| head).to_string(),
+        custom: (root.get("custom").and_then(Value::bool) == Some(true)).then(|| {
+            let member = |key: &str| root.get(key).map_or_else(|| "null".to_string(), Value::to_json);
+            format!("{} {}", member("config"), member("overrides"))
+        }),
     })
 }
 

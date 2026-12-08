@@ -4,15 +4,32 @@
 //! candidates come from: `PlaceMonuments` draws `Attempts` random positions, and this walks each
 //! eligible road spline in 5 m steps and emits **two** candidates per step, one facing each way.
 //!
-//! <!-- spec: Assembly-CSharp/PlaceMonumentsRoadside#Process @ e004964a9a87 -->
-//!
-//! In `PlaceMonumentsRoadside.Process`, each road whose `Hierarchy` qualifies under `RoadType` is
-//! walked from 5 m plus the connector reach inside its start offset to the same margin before its
-//! end. The walk distance is a `float` accumulator, not an integer step count. At each step the
-//! stage takes the path *node* before the near sample and the node after the far one — node
-//! positions, not interpolated points — and uses their midpoint and direction. Both facings are
-//! emitted, backward first, and each candidate keeps the path and the two node indices so the
-//! winners can straighten that span afterwards.
+//! <!-- spec: Assembly-CSharp/PlaceMonumentsRoadside#Process -->
+//! ```csharp
+//! foreach (PathList road in TerrainMeta.Path.Roads) {
+//!     bool flag = ...;                       // RoadMode -> which Hierarchy values qualify
+//!     if (!flag) continue;
+//!     PathInterpolator path = road.Path;
+//!     float num4 = 5f, num5 = 5f;
+//!     float num6 = path.StartOffset + num5 + num3;
+//!     float num7 = path.Length - path.EndOffset - num5 - num3;
+//!     for (float num8 = num6; num8 <= num7; num8 += num4) {
+//!         float distance = num8 - num3, distance2 = num8 + num3;
+//!         int prevIndex = path.GetPrevIndex(distance);
+//!         int nextIndex = path.GetNextIndex(distance2);
+//!         Vector3 point = path.GetPoint(prevIndex), point2 = path.GetPoint(nextIndex);
+//!         Vector3 vector2 = (point + point2) * 0.5f;
+//!         Vector3 normalized = (point2 - point).normalized;
+//!         for (int n = -1; n <= 1; n += 2) {
+//!             Quaternion quaternion = Quaternion.LookRotation(n * normalized.XZ3D());
+//!             Vector3 position = vector2;
+//!             Quaternion quaternion2 = quaternion * Quaternion.LookRotation(zero2);
+//!             position -= quaternion2 * zero;
+//!             ... candidates.Add(...)
+//!         }
+//!     }
+//! }
+//! ```
 //!
 //! # `zero`, `zero2` and `num3` come from the prefab's road connectors
 //!

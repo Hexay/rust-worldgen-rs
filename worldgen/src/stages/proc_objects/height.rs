@@ -1,11 +1,29 @@
 //! `AddToHeightMap.Process` — the height half of `ProcessProceduralObjects`.
 //!
-//! <!-- spec: Assembly-CSharp/AddToHeightMap#Apply,Process @ 0a3e497fe6b7 -->
-//!
-//! `AddToHeightMap.Apply` visits every height-map cell under the collider's world AABB, casts a ray
-//! straight down from the box's top over exactly the box's height, and raises the cell to the hit
-//! when the hit is strictly higher than the stored value. A miss leaves the cell alone. Unlike the
-//! water half, the ray has no margin above or below the box.
+//! <!-- spec: Assembly-CSharp/AddToHeightMap#Apply -->
+//! ```csharp
+//! Collider component = GetComponent<Collider>();
+//! Bounds bounds = component.bounds;
+//! int num  = TerrainMeta.HeightMap.Index(TerrainMeta.NormalizeX(bounds.min.x));
+//! int num2 = TerrainMeta.HeightMap.Index(TerrainMeta.NormalizeX(bounds.max.x));
+//! int num3 = TerrainMeta.HeightMap.Index(TerrainMeta.NormalizeZ(bounds.min.z));
+//! int num4 = TerrainMeta.HeightMap.Index(TerrainMeta.NormalizeZ(bounds.max.z));
+//! for (int i = num3; i <= num4; i++) {
+//!     float normZ = TerrainMeta.HeightMap.Coordinate(i);
+//!     for (int j = num; j <= num2; j++) {
+//!         float normX = TerrainMeta.HeightMap.Coordinate(j);
+//!         Vector3 origin = new Vector3(TerrainMeta.DenormalizeX(normX), bounds.max.y,
+//!                                      TerrainMeta.DenormalizeZ(normZ));
+//!         Ray ray = new Ray(origin, Vector3.down);
+//!         bool flag = component.Raycast(ray, out var hitInfo, bounds.size.y);
+//!         float height = (flag ? TerrainMeta.NormalizeY(hitInfo.point.y) : 0f);
+//!         if (flag) {
+//!             float height2 = TerrainMeta.HeightMap.GetHeight01(j, i);
+//!             if (height > height2) TerrainMeta.HeightMap.SetHeight(j, i, height);
+//!         }
+//!     }
+//! }
+//! ```
 //!
 //! `Process` calls `Apply()` with `useTerrainSamplingSettings` defaulted to `false`, so the raycast
 //! branch is the one that runs and `TrySampleColliderHeight01` is dead here.
@@ -33,9 +51,6 @@ use crate::stagekit::StageCtx;
 use crate::unity::v3;
 
 mod cast;
-#[cfg(test)]
-pub(crate) use cast::cast_over;
-pub(crate) use cast::Search;
 use cast::{apply_hits, cast_rays, Cast};
 
 /// What one run of the height half did, for the stage's report.
@@ -160,7 +175,7 @@ pub(super) fn flush(ctx: &StageCtx, pending: &mut Vec<Object>, height: &mut [i16
     let watch = report.watch.clone();
     let cast_one = |collider: &Object| {
         let (min, max) = collider.bounds;
-        cast_rays(ctx.terrain, raycast::Mode::DEFAULT, Search::Grid, collider, res, min, max, &watch)
+        cast_rays(ctx.terrain, raycast::Mode::DEFAULT, collider, res, min, max, &watch)
     };
     if !watch.is_empty() {
         for collider in pending.iter() {

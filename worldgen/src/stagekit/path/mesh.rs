@@ -9,7 +9,7 @@
 //! <!-- spec: Assembly-CSharp/PathList#CreateMeshTemplates -->
 //! ```csharp
 //! Bounds bounds = meshes[^1].bounds;
-//! float num = Width / bounds.size.x;
+//! float num = (pivotAligned ? 1f : (Width / bounds.size.x));
 //! int num2 = (int)(Path.Length / (num * bounds.size.z));
 //! int num3 = 5;
 //! float num4 = Path.Length / (float)num2;
@@ -22,17 +22,38 @@
 //! }
 //! ```
 //!
-//! <!-- spec: Assembly-CSharp/PathMeshTemplate#GenerateImpl @ 4e1ac36da428 -->
-//!
-//! `PathMeshTemplate.GenerateImpl` stamps the source mesh once per segment. Each source vertex is
-//! reduced to three numbers against the template box: a 0..1 fraction across, a height above the
-//! box floor, and a 0..1 fraction along that becomes a path distance. The path point, tangent and
-//! radius at that distance give a left and a right edge point, and the vertex is their lerp. The
-//! order is what matters: the edges are snapped to the terrain first, the mesh offset is added
-//! after the snap, and the vertex height is added after the lerp — except within 0.1 m of a
-//! snapped start or end, where the lerped point is re-snapped and the vertex height is dropped.
-//! The origin is subtracted last, before the optional rounding. Indices are the source triangles
-//! rebased per segment.
+//! <!-- spec: Assembly-CSharp/PathMeshTemplate#GenerateImpl -->
+//! ```csharp
+//! for (int j = 0; j < segmentCount; j++) {
+//!     float num4 = (float)(stepIndex + j) * stepSize;
+//!     for (int k = 0; k < num; k++) {
+//!         Vector3 vector = data.vertices[k];
+//!         float t = (pivotAligned ? (0.5f + vector.x / PathList.Width) : ((vector.x - min.x) / size.x));
+//!         float num7 = (pivotAligned ? vector.y : (vector.y - min.y));
+//!         float num8 = (vector.z - min.z) / size.z;
+//!         float num9 = num4 + num8 * stepSize;
+//!         Vector3 obj = (Spline ? GetPointCubicHermite(num9) : GetPoint(num9));
+//!         Vector3 tangent = GetTangent(num9);
+//!         Vector3 normalized = tangent.XZ3D().normalized;
+//!         Vector3 vector3 = rot90 * normalized;
+//!         Vector3 vector4 = Vector3.Cross(tangent, vector3);
+//!         float radius = GetRadius(num9, Path.Length, baseRadius, randomScale, scaleWidthWithLength);
+//!         Vector3 vector5 = obj - vector3 * radius;
+//!         Vector3 vector6 = obj + vector3 * radius;
+//!         if (snapToTerrain) { vector5.y = heightmap.GetHeight(vector5);
+//!                              vector6.y = heightmap.GetHeight(vector6); }
+//!         vector5 += vector4 * meshOffset;
+//!         vector6 += vector4 * meshOffset;
+//!         vector = (pivotAligned ? Vector3.LerpUnclamped(vector5, vector6, t) : Vector3.Lerp(vector5, vector6, t));
+//!         if ((snapStartToTerrain && num9 < 0.1f) || (snapEndToTerrain && num9 > Path.Length - 0.1f))
+//!             vector.y = heightmap.GetHeight(vector);
+//!         else vector.y += num7;
+//!         vector -= origin;
+//!         ...
+//!     }
+//!     for (int l = 0; l < num2; l++) nativeArray[num6 + l] = (ushort)(num5 + data.triangles[l]);
+//! }
+//! ```
 //!
 //! # Two things that are not the obvious reading
 //!
@@ -67,6 +88,9 @@ pub(crate) struct Options {
     /// `Math.Round(v, n)` on each component, `n = 4` for rivers and `0` (off) everywhere else.
     /// **Applied after the origin subtraction**, so it quantises the chunk-local position.
     pub(crate) round_vertices: i32,
+    /// `GenerateRailMeshes` only (new in 27148878): the template keeps its own width and pivot
+    /// height instead of being stretched to `Width` and lifted off its box's floor.
+    pub(crate) pivot_aligned: bool,
 }
 
 /// One `PathMeshTemplate` after `Generate` — the collider mesh and where it sits.
@@ -105,7 +129,7 @@ pub(crate) fn create(
 
     // Managed C#: every multi-operation expression below evaluates in `double` and rounds once, at
     // its store — the rule `stagekit/path.rs` follows. Vector3 operators are calls and round per operation.
-    let num = list.width / size.x;
+    let num = if options.pivot_aligned { 1.0 } else { list.width / size.x };
     // `(int)` truncation of a float quotient, and a zero here would divide by zero below — the game
     // would throw, so a path too short for one segment produces nothing rather than a guess.
     let num2 = (list.path.length as f64 / (num as f64 * size.z as f64)) as i32;
@@ -128,8 +152,11 @@ pub(crate) fn create(
             let base = (j + segment) as f32 * num4;
             let vertex_base = vertices.len() as u32;
             for vertex in &source.vertices {
-                let t = ((vertex.x as f64 - min.x as f64) / size.x as f64) as f32;
-                let lift = vertex.y - min.y;
+                let (t, lift) = if options.pivot_aligned {
+                    ((0.5 + vertex.x as f64 / list.width as f64) as f32, vertex.y)
+                } else {
+                    (((vertex.x as f64 - min.x as f64) / size.x as f64) as f32, vertex.y - min.y)
+                };
                 let along = ((vertex.z as f64 - min.z as f64) / size.z as f64) as f32;
                 let at = (base as f64 + along as f64 * num4 as f64) as f32;
 
@@ -156,7 +183,8 @@ pub(crate) fn create(
                 left = left + up * list.mesh_offset;
                 right = right + up * list.mesh_offset;
 
-                let mut point = left.lerp(right, t);
+                let mut point =
+                    if options.pivot_aligned { left.lerp_unclamped(right, t) } else { left.lerp(right, t) };
                 if (snap_start && at < 0.1) || (snap_end && at > list.path.length - 0.1) {
                     point.y = sampler.get_height(point);
                 } else {

@@ -28,6 +28,9 @@ pub fn run(args: &Args) -> usize {
         .unwrap_or_else(|e| fail(&format!("cannot read {}: {e}", read("topology.bin").display())));
 
     let par = par::Par::new(args.threads);
+    if args.erosion_diff {
+        return super::erosion_diff::run(args, &height, &topology, &terrain, par);
+    }
     let started = std::time::Instant::now();
     let eroded = stages::erosion::run(&stages::erosion::Input {
         height: &height,
@@ -49,6 +52,7 @@ pub fn run(args: &Args) -> usize {
         // also what makes it a check of the FUSED path rather than the materialised one: with
         // `Keep::ALL` the angle map still exists and the one-row scratch is only half exercised.
         keep: worldgen::stages::erosion::Keep::HEIGHT_ONLY,
+        backend: args.erosion,
     });
     println!(
         "  512 iterations in {:.1}s  ({} threads, trig {:?})",
@@ -56,6 +60,9 @@ pub fn run(args: &Args) -> usize {
         par.threads(),
         args.trig
     );
+    if let Some(seconds) = eroded.device_seconds {
+        println!("  on the GPU: {seconds:.3}s of device time");
+    }
     print_profile(&eroded.profile, args);
     print_domains(&eroded.domains);
     print_transport_hops(&eroded.transport_hops);

@@ -83,12 +83,11 @@ pub(crate) fn load(
     }
     let mut loaded: Vec<MonumentPrefab> = Vec::new();
     let mut per_folder: Vec<Vec<usize>> = Vec::new();
-    for (name, prefabs) in names.iter().zip(by_folder) {
+    // A folder may be empty: a `WorldConfig` switch skipped it or the prefab filter removed every
+    // member. A folder with no records at all is already an error in `rules::read_folder`.
+    for prefabs in by_folder {
         let start = loaded.len();
         loaded.extend(prefabs);
-        if loaded.len() == start {
-            return Err(format!("no prefab in {name:?}"));
-        }
         per_folder.push((start..loaded.len()).collect());
     }
     // The flag exists for exactly this: `MonumentDump` writes `null` rule arrays outside the folder
@@ -284,6 +283,9 @@ pub fn prefabs(
                     .any(|key| !prefab.rules[*key].is_empty()),
                 boat_connects: boatpath::read_connects(&prefab.rules["pathConnects"])
                     .map_err(|m| format!("{}: {m}", prefab.name))?,
+                // Needs the placement bake, which this reader does not open — see
+                // `stages::monument_terrain::height_blend::attach`.
+                height_blend: None,
             })
         })
         .collect()

@@ -77,7 +77,7 @@ impl Library {
     /// Refuses a convex collider whose mesh has no cooked hull: the triangle cast is wrong for one,
     /// and quietly falling back to it would be a residual with no name on it.
     fn require_hulls(&self, path: &std::path::Path) -> Result<(), String> {
-        // TODO: a convex AddToHeightMap needs the hull threaded through `height::cast_over`; no bake has one.
+        // TODO: a convex AddToHeightMap needs the hull threaded through `height::cast_rays`; no bake has one.
         if let Some(object) = self.objects.values().flatten().find(|o| matches!(o.collider, Collider::Convex(_))) {
             return Err(format!("{}: {} is a convex AddToHeightMap, which is not ported", path.display(), object.name));
         }

@@ -232,3 +232,35 @@ fn the_topology_mask_filters_the_sampled_word() {
     assert!(maps.topology.contains(&(1 << 10)));
     assert!(maps.topology.iter().all(|&t| t & (1 << 21) == 0), "Building leaked past the mask");
 }
+
+/// `Monument.HeightBlendOverlapsTopology` without a blend map: the cells are the radial disc
+/// (`Radius` 150, any weight > 0), so River inside it rejects and River in the square's corner,
+/// outside the disc, does not.
+#[test]
+fn height_blend_rejects_river_inside_the_radial_blend_only() {
+    use super::blend::BlendCells;
+    let placement = placement(&[("HeightMap", "true"), ("heightmap", r#"{"guid":"h"}"#)]);
+    let cells = BlendCells::new(&placement, None).expect("a height-writing Monument has cells");
+    let terrain = world();
+    let res = terrain.splat_res;
+    let river_at = |x: f32, z: f32| {
+        let mut topology = vec![0i32; terrain.splat_len()];
+        let nx = crate::terrain::sample::normalize_x(&terrain, x);
+        let nz = crate::terrain::sample::normalize_z(&terrain, z);
+        let (cx, cz) = ((nx * res as f32) as i32, (nz * res as f32) as i32);
+        topology[(cz * res + cx) as usize] = 16384;
+        topology
+    };
+    let origin = crate::unity::v3(0.0, 0.0, 0.0);
+    let (rot, scale) = (quat(0.0, 0.0, 0.0, 1.0), crate::unity::v3(1.0, 1.0, 1.0));
+    let overlaps = |topology: &[i32], mask: i32| cells.overlaps(&terrain, topology, origin, rot, scale, mask);
+    assert!(overlaps(&river_at(100.0, 0.0), 16384));
+    assert!(!overlaps(&river_at(100.0, 0.0), 128), "the mask selects the topology");
+    assert!(!overlaps(&river_at(230.0, 0.0), 16384));
+    assert!(!overlaps(&river_at(140.0, 140.0), 16384), "the square's corner is outside the blend disc");
+}
+
+#[test]
+fn height_blend_has_no_cells_without_shouldheight() {
+    assert!(super::blend::BlendCells::new(&placement(&[]), None).is_none());
+}

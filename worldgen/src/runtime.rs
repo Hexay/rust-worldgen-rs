@@ -5,6 +5,7 @@ pub mod degraded;
 pub mod domain;
 pub mod inputs;
 pub mod mem;
+pub mod overrides;
 pub mod par;
 pub mod profile;
 pub mod report;

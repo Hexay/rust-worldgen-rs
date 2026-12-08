@@ -192,11 +192,8 @@ pub(super) fn calculate_angles(
         let row_above = res * (z + 1);
 
         let mut first = x0;
-        // Per ROW, not per map. `fidx` is the identity for every index below 2^24, and this row
-        // touches nothing above `row_above + res - 1` — so the vector kernel is valid for every row
-        // under the bound even when the map as a whole crosses it (4097^2 > 2^24 at size 4500).
         #[cfg(target_arch = "x86_64")]
-        if trig == Trig::Burst && res * (z + 2) <= (1 << 24) && super::simd_available() {
+        if trig == Trig::Burst && super::simd_available() {
             let row = &mut angle_part[local_row * res..(local_row + 1) * res];
             // SAFETY: AVX2 via `simd_available`; `row` is `res` long with `x1 <= res - 1`, and the reads span
             // `row_below + x0 - 1 ..= row_above + x1 - 2`, inside the `res * res` `height` as `x0 >= 1`, `z < res - 1`.
@@ -206,10 +203,9 @@ pub(super) fn calculate_angles(
         }
 
         for x in first..x1 {
-            // The game builds these indices as a float4 and casts back to int, so above 2^24 they
-            // round to even and it samples the wrong cell. Exact below res ~1900, not above.
-            let dx = (height[fidx(row_below + x + 1)] - height[fidx(row_below + x - 1)]) * -0.5;
-            let dz = (height[fidx(row_above + x - 1)] - height[fidx(row_below + x - 1)]) * -0.5;
+            // Integer indices since 27148878; the old float4 round-trip (wrong cell above 2^24) is gone.
+            let dx = (height[row_below + x + 1] - height[row_below + x - 1]) * -0.5;
+            let dz = (height[row_above + x - 1] - height[row_below + x - 1]) * -0.5;
             let normal = mathx::normalize3([dx, norm_y, dz]);
             let squared = mathx::dot3(normal, normal);
             // `normalize3(n)[1]` is `n[1] * rsqrt(dot3(n, n))` and `squared` is that same `dot3`,
@@ -218,11 +214,6 @@ pub(super) fn calculate_angles(
             angle_part[local_row * res + x] = trig.acos(mathx::clamp(up_dot / squared, -1.0, 1.0));
         }
     }
-}
-
-/// A flat index round-tripped through `f32`, as `TileCalculateAngleMap`'s `float4` does.
-pub(super) fn fidx(index: usize) -> usize {
-    (index as f32) as usize
 }
 
 /// `angle_part` is indexed by `local`, not by the absolute cell index the other maps use. That is

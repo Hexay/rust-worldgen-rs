@@ -138,12 +138,15 @@ pub fn iterations(ours: &[[u64; 6]], names: &[&str; 6], truth: &Path) -> bool {
         }
     };
 
-    let theirs: Vec<(usize, Vec<u64>)> = text
+    // `-` is an array the build no longer has (27148878 dropped the angle map): never compared.
+    let theirs: Vec<(usize, Vec<Option<u64>>)> = text
         .lines()
         .filter_map(|line| {
             let mut parts = line.split_whitespace();
             let iteration = parts.next()?.parse().ok()?;
-            let hashes: Vec<u64> = parts.filter_map(|h| u64::from_str_radix(h, 16).ok()).collect();
+            let hashes: Vec<Option<u64>> = parts
+                .map(|h| if h == "-" { Some(None) } else { u64::from_str_radix(h, 16).ok().map(Some) })
+                .collect::<Option<_>>()?;
             Some((iteration, hashes))
         })
         .filter(|(_, hashes)| hashes.len() == 6)
@@ -155,8 +158,10 @@ pub fn iterations(ours: &[[u64; 6]], names: &[&str; 6], truth: &Path) -> bool {
     }
 
     let compared = ours.len().min(theirs.len());
+    let checked: Vec<&str> = (0..6).filter(|&k| theirs[0].1[k].is_some()).map(|k| names[k]).collect();
     for (index, (iteration, hashes)) in theirs.iter().take(compared).enumerate() {
-        let differing: Vec<&str> = (0..6).filter(|&k| ours[index][k] != hashes[k]).map(|k| names[k]).collect();
+        let differing: Vec<&str> =
+            (0..6).filter(|&k| hashes[k].is_some_and(|h| ours[index][k] != h)).map(|k| names[k]).collect();
         if differing.is_empty() {
             continue;
         }
@@ -166,12 +171,13 @@ pub fn iterations(ours: &[[u64; 6]], names: &[&str; 6], truth: &Path) -> bool {
             differing.join(", ")
         );
         for k in 0..6 {
+            let Some(h) = hashes[k] else { continue };
             println!(
                 "            {:9} {:016x} {} {:016x}",
                 names[k],
                 ours[index][k],
-                if ours[index][k] == hashes[k] { "==" } else { "!=" },
-                hashes[k]
+                if ours[index][k] == h { "==" } else { "!=" },
+                h
             );
         }
         println!(
@@ -181,7 +187,7 @@ pub fn iterations(ours: &[[u64; 6]], names: &[&str; 6], truth: &Path) -> bool {
         return false;
     }
 
-    println!("  iters     EXACT  ({compared} iterations, all six arrays)");
+    println!("  iters     EXACT  ({compared} iterations: {})", checked.join(", "));
     ours.len() == theirs.len()
 }
 

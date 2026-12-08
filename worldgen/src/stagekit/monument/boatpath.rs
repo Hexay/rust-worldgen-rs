@@ -1,12 +1,39 @@
 //! The `InfrastructureType.Boat` reachability gate — the last term in `PlaceMonuments`' accept chain.
 //!
-//! <!-- spec: Assembly-CSharp/PlaceMonuments#TryFindSpawn @ c729be740f75 -->
-//!
-//! Inside `PlaceMonuments.TryFindSpawn`, each `TerrainPathConnect` of type Boat under the prefab —
-//! inactive ones included — is placed in the world through the candidate's pose and pathfound over
-//! a boat costmap to any of eight edge targets. The first connect with no path rejects the
-//! candidate and ends the loop. The costmap, the finder and the target list are built on first
-//! use, at a 4 m navigable depth.
+//! <!-- spec: Assembly-CSharp/PlaceMonuments -->
+//! ```csharp
+//! bool flag = false;
+//! TerrainPathConnect[] componentsInChildren = prefab.Object.GetComponentsInChildren<TerrainPathConnect>(includeInactive: true);
+//! foreach (TerrainPathConnect terrainPathConnect in componentsInChildren)
+//! {
+//!     if (terrainPathConnect.Type == InfrastructureType.Boat)
+//!     {
+//!         if (pathFinder == null)
+//!         {
+//!             int[,] array = TerrainPath.CreateBoatCostmap(4f);
+//!             int length = array.GetLength(0);
+//!             pathFinder = new PathFinder(array);
+//!             pathTargets = new List<PathFinder.Point>
+//!             {
+//!                 new PathFinder.Point(0, 0),
+//!                 new PathFinder.Point(0, length / 2),
+//!                 new PathFinder.Point(0, length - 1),
+//!                 new PathFinder.Point(length / 2, 0),
+//!                 new PathFinder.Point(length / 2, length - 1),
+//!                 new PathFinder.Point(length - 1, 0),
+//!                 new PathFinder.Point(length - 1, length / 2),
+//!                 new PathFinder.Point(length - 1, length - 1)
+//!             };
+//!         }
+//!         PathFinder.Point point = PathFinder.GetPoint(pos + rot * Vector3.Scale(scale, terrainPathConnect.transform.localPosition), pathFinder.GetResolution(0));
+//!         if (pathFinder.FindPathUndirected(new List<PathFinder.Point> { point }, pathTargets, 100000) == null)
+//!         {
+//!             flag = true;
+//!             break;
+//!         }
+//!     }
+//! }
+//! ```
 //!
 //! # Why this is a struct and not a function
 //!
@@ -156,14 +183,31 @@ fn edge_targets(res: i32) -> Vec<Point> {
 
 /// `TerrainPath.CreateBoatCostmap`.
 ///
-/// <!-- spec: Assembly-CSharp/TerrainPath#CreateBoatCostmap @ 0f558638a103 -->
+/// <!-- spec: Assembly-CSharp/TerrainPath -->
+/// ```csharp
+/// int num = (int)((float)World.Size / 7.5f);
+/// int[,] array = new int[num, num];
+/// for (int i = 0; i < num; i++)
+/// {
+///     float normZ = ((float)i + 0.5f) / (float)num;
+///     for (int j = 0; j < num; j++)
+///     {
+///         float normX = ((float)j + 0.5f) / (float)num;
+///         if (WaterLevel.GetOverallWaterDepth(new Vector3(TerrainMeta.DenormalizeX(normX), 0f, TerrainMeta.DenormalizeZ(normZ)), waves: false, volumes: false) < depth)
+///         {
+///             array[j, i] = int.MaxValue;
+///         }
+///         else
+///         {
+///             array[j, i] = 1;
+///         }
+///     }
+/// }
+/// return array;
+/// ```
 ///
-/// A square grid of 7.5 m cells, the resolution truncated from the world size. Each cell samples
-/// the overall water depth at its centre, waves and volumes off, and is impassable when that is
-/// strictly less than `depth`, cost 1 otherwise.
-///
-/// The game indexes the cell `[x, z]` and C# lays a square 2D `int` array out row-major, so the flat
-/// index is `x * res + z` — which is how [`PathFinder`] already addresses `costmap[p.x, p.y]`.
+/// `array[j, i]` is `[x, z]` and C# lays `int[num, num]` out row-major, so the flat index is
+/// `x * res + z` — which is how [`PathFinder`] already addresses `costmap[p.x, p.y]`.
 pub(crate) fn costmap(sampler: &Sampler, water: &[i16], depth: f32) -> (Vec<i32>, i32) {
     let res = (sampler.terrain.size as f32 / 7.5) as i32;
     let mut map = vec![0i32; (res * res) as usize];

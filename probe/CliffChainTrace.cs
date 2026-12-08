@@ -42,8 +42,11 @@ namespace MapExplorer.WorldProbe
     ///
     /// MAPX_CLIFF_CHAIN_TRACE=&lt;count&gt; records up to that many rows per stage; output is
     /// cliff-chain-&lt;order&gt;.json.
+    ///
+    /// On 27148878 the gates run inside a memoised ScanChild; every TryScanChild call also emits a
+    /// `scan` row, including memo hits that evaluate no gate — see CliffChainScan.cs.
     /// </summary>
-    internal static class CliffChainTrace
+    internal static partial class CliffChainTrace
     {
         private static int _limit;
         private static int _depth;
@@ -83,6 +86,8 @@ namespace MapExplorer.WorldProbe
                 Trace.Warn("cliff chain: neither entry point patched — nothing would be scoped, so the trace is off");
                 return;
             }
+
+            PatchScan(harmony);
 
             var gates = 0;
             gates += PatchGate(harmony, "ApplyDecorComponents", nameof(DecorPrefix), null);
@@ -210,13 +215,14 @@ namespace MapExplorer.WorldProbe
         private static void VolumesPostfix(Prefab __instance, Vector3 pos, Quaternion rot, Vector3 scale, bool __result) =>
             Row("volumes", __instance, pos, rot, scale, __result);
 
-        private static void Row(string kind, Prefab prefab, Vector3 pos, Quaternion rot, Vector3 scale, bool? result)
+        private static void Row(string kind, Prefab prefab, Vector3 pos, Quaternion rot, Vector3 scale, bool? result,
+            Dictionary<string, object> extra = null)
         {
             // The gate methods are called by the dart loop too; only chain calls are in scope.
             if (!_enabled || _depth == 0 || _order < 0) return;
             if (_rows.Count >= _limit) { _dropped++; return; }
 
-            _rows.Add(new Dictionary<string, object>
+            var row = new Dictionary<string, object>
             {
                 { "order", _order },
                 { "stage", _stage },
@@ -228,7 +234,9 @@ namespace MapExplorer.WorldProbe
                 { "rotation", PrefabRules.Q(rot) },
                 { "scale", PrefabRules.V(scale) },
                 { "result", result },
-            });
+            };
+            if (extra != null) foreach (var pair in extra) row[pair.Key] = pair.Value;
+            _rows.Add(row);
         }
     }
 }

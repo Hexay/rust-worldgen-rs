@@ -19,6 +19,7 @@ use crate::stages::river;
 use crate::terrain::Terrain;
 use crate::formats::snapshots::snapshot_dir;
 
+use super::boundary::{Boundary, Flow};
 use super::schedule::Record;
 use super::Outcome;
 
@@ -113,9 +114,13 @@ impl std::fmt::Display for Failure {
     }
 }
 
-/// The hooks a walk calls around each stage, in order: `admit`, then either `unported`, or
-/// `begin` / `returned` and then `failed` or `inspect` / `judge`; then `end`.
+/// The hooks a walk calls around each stage, in order: `boundary`, `admit`, then either `unported`,
+/// or `begin` / `returned` and then `failed` or `inspect` / `judge`; then `end`. A walk that runs
+/// every record calls `boundary` once more after the last.
 pub trait Driver {
+    fn boundary(&mut self, _at: &Boundary) -> Flow {
+        Flow::Continue
+    }
     /// Called first for every record; `false` ends the walk before it.
     fn admit(&mut self, _record: &Record) -> bool {
         true
@@ -173,9 +178,11 @@ impl Walk {
     /// Every record in order, until the driver stops admitting them.
     pub fn run(&mut self, records: &[Record], setup: &Setup, driver: &mut impl Driver) -> Vec<Outcome> {
         let mut outcomes = Vec::with_capacity(records.len());
-        for record in records {
-            if !driver.admit(record) {
-                break;
+        for (index, record) in records.iter().enumerate() {
+            if driver.boundary(&Boundary { index, records, walk: self }) == Flow::Abort
+                || !driver.admit(record)
+            {
+                return outcomes;
             }
             let at = Instant::now();
             let stepped = self.step(record, setup, driver);
@@ -191,6 +198,8 @@ impl Walk {
             driver.end(record, &outcome, self, took);
             outcomes.push(outcome);
         }
+        // Nothing follows it, so its Flow has nothing to stop.
+        let _ = driver.boundary(&Boundary { index: records.len(), records, walk: self });
         outcomes
     }
 

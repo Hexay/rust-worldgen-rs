@@ -1,0 +1,4 @@
+{
+  "format": "mapx-overrides/1",
+  "statics": [ { "after": "TerrainMeta:Init", "type": "World", "set": { "Config.PercentageBiomeJungle": 1.0 } } ]
+}

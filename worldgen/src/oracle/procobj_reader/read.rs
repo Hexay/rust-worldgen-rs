@@ -107,7 +107,7 @@ pub(crate) fn read_origins(bytes: &[u8]) -> Result<Vec<Origins>, String> {
         for _ in z.0..=z.1 {
             world_z.push(r.f32()?);
         }
-        out.push(Origins { index, x, z, top, height, world_x, world_z });
+        out.push(Origins { x, z, top, height, world_x, world_z });
     }
     Ok(out)
 }

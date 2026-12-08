@@ -5,7 +5,8 @@
 //! `IsWalkable` instead of `IsWalkableWithNeighbours`, no push points, and a different `PathList`
 //! block with a 4/16 smoothen and a 24 m placement width.
 //!
-//! Also a no-op below `MinWorldSize` (4000), so size 1000 proves nothing here either.
+//! Also a no-op below `MinWorldSize` (4000), so size 1000 proves nothing here either, and when
+//! `WorldConfig.MainRoads` is off.
 
 #[cfg(test)]
 mod tests;
@@ -26,7 +27,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let min_world_size =
         ctx.fields.get("MinWorldSize").and_then(Value::i64).unwrap_or(4000) as u32;
 
-    if ctx.terrain.size >= min_world_size {
+    if ctx.inputs.config.main_roads && ctx.terrain.size >= min_world_size {
         let sampler = ctx.input.sampler(crate::unity::slerp::Model::default(), true);
         // `Process(uint seed)` takes the seed by value and hands it to the costmap by reference;
         // nothing after the costmap draws, so `seedOut == seedIn` in the trace as expected.

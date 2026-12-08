@@ -73,6 +73,10 @@ namespace MapExplorer.WorldProbe
             var objects = 0;
             foreach (var type in Discover(typeof(ProceduralObject), "Process").Concat(new[] { typeof(ProceduralObject) }).Distinct())
                 if (TryPatch(harmony, Declared(type, "Process"), prefix, postfix)) objects++;
+            // 27148878: on a cached world ProcessProceduralObjects calls ProcessCached instead, which
+            // no procobj trace observes — say so rather than write empty dumps.
+            foreach (var type in Discover(typeof(ProceduralObject), "ProcessCached").Concat(new[] { typeof(ProceduralObject) }).Distinct())
+                TryPatch(harmony, Declared(type, "ProcessCached"), new HarmonyMethod(Method(nameof(ProcessCachedPrefix))), null);
 
             Trace.Log($"patched {patched} stages, {gates} ShouldRun, {nodes} MonumentNode, {objects} ProceduralObject");
 
@@ -81,6 +85,8 @@ namespace MapExplorer.WorldProbe
             // silently skipping Baseline and so the run.s prefab dump.
             foreach (var patch in new (string, Action<Harmony>)[]
             {
+                // A failure here leaves overrides-applied.json absent, which probe-run.ps1 audits.
+                ("overrides", Overrides.Patch),
                 ("erosion", ErosionTrace.Patch),
                 ("normal", NormalTrace.Patch),
                 ("height", HeightTrace.Patch),
@@ -164,6 +170,9 @@ namespace MapExplorer.WorldProbe
 
             // So a capture that never reaches Save still carries world.json. Idempotent.
             Baseline.EnsureConfig();
+
+            try { Overrides.ApplyStage(__instance, pending.Order); }
+            catch (Exception ex) { Trace.Warn("overrides failed for " + __instance?.GetType().Name + " — " + ex.Message); }
 
             try
             {
@@ -260,6 +269,16 @@ namespace MapExplorer.WorldProbe
         /// Null in, null out — an uncounted stage must not report zero placements.
         private static object Delta(long? after, long? before) =>
             after.HasValue && before.HasValue ? (object)(after.Value - before.Value) : null;
+
+        private static bool _warnedCached;
+
+        private static void ProcessCachedPrefix()
+        {
+            if (_warnedCached) return;
+            _warnedCached = true;
+            Trace.Warn("World.Cached: ProceduralObject.ProcessCached ran instead of Process — procobj traces and " +
+                       "stages.jsonl object records are EMPTY on this run");
+        }
 
         private static void ShouldRunPostfix(object __instance, bool __result)
         {

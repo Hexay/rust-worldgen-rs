@@ -20,7 +20,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
         filter_mode: placer::try_filter_mode(fields.get("FilterMode"))?,
     };
 
-    let decor = placer::Decor::load(ctx)?;
+    let Some(decor) = placer::Decor::load(ctx)? else { return Ok(crate::stagekit::unchanged(ctx)) };
     decor.print_header(ctx, format_args!(
         "distance {} dither {}, anchor {:?}",
         instance.object_distance, instance.object_dithering, instance.anchor_mode,

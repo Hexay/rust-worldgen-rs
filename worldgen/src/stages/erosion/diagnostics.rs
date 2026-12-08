@@ -103,7 +103,13 @@ pub(super) fn flatten<const N: usize>(values: &[[f32; N]]) -> &[f32] {
 /// FNV-1a over the raw float bits, one 32-bit word at a time — the same walk `ErosionTrace.Fnv1a`
 /// does, so the two are directly comparable.
 pub fn hash_floats(values: &[f32]) -> u64 {
-    let mut hash = 14695981039346656037u64;
+    hash_more(FNV_BASIS, values)
+}
+
+pub(super) const FNV_BASIS: u64 = 14695981039346656037;
+
+/// [`hash_floats`] continued from `hash`, so an array can be hashed in pieces.
+pub(super) fn hash_more(mut hash: u64, values: &[f32]) -> u64 {
     for value in values {
         hash ^= value.to_bits() as u64;
         hash = hash.wrapping_mul(1099511628211);

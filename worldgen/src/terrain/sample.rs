@@ -13,6 +13,7 @@ use crate::unity::slerp;
 use crate::terrain::Terrain;
 
 mod coords;
+mod fade;
 mod height;
 mod maps;
 mod raster;
@@ -22,6 +23,7 @@ pub(crate) use coords::{
     coordinate, denormalize, denormalize_x, denormalize_y, denormalize_z, height01_norm, index,
     normalize_x, normalize_y, normalize_z,
 };
+pub(crate) use fade::{get_topology_fade, has_topology};
 pub(crate) use raster::{for_each_quad, for_each_triangle};
 
 pub struct Sampler<'a> {

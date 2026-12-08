@@ -133,10 +133,10 @@ fn unported_gates_are_kept_as_data() {
 fn a_placement_is_loaded_only_by_a_stage_that_evaluates_it() {
     let rules = parsed();
     let evaluated = ["terrainAnchors", "decorComponents", "terrainPlacements"];
-    let loaded = super::load_folder(&rules, "assets/bundled/prefabs/autospawn/decor/powerline", true, &evaluated).expect("loads");
+    let loaded = super::load_folder(&rules, "assets/bundled/prefabs/autospawn/decor/powerline", true, &evaluated, &Default::default()).expect("loads");
     assert_eq!(loaded[0].placements.len(), 1);
 
-    let error = match super::load_folder(&rules, "assets/bundled/prefabs/autospawn/decor/powerline", true, &["terrainAnchors"]) {
+    let error = match super::load_folder(&rules, "assets/bundled/prefabs/autospawn/decor/powerline", true, &["terrainAnchors"], &Default::default()) {
         Err(e) => e,
         Ok(_) => panic!("expected a refusal without terrainPlacements in the evaluated set"),
     };
@@ -188,7 +188,7 @@ fn a_trace_merges_its_own_builds_asset_rules_first() {
 fn the_placement_load_list_is_what_apply_will_read() {
     let rules = parsed();
     let evaluated = ["terrainAnchors", "decorComponents", "terrainPlacements"];
-    let loaded = super::load_folder(&rules, "assets/bundled/prefabs/autospawn/decor/powerline", true, &evaluated).expect("loads");
+    let loaded = super::load_folder(&rules, "assets/bundled/prefabs/autospawn/decor/powerline", true, &evaluated, &Default::default()).expect("loads");
     let placement = &loaded[0].placements[0];
 
     assert_eq!(placement.writes(), vec!["heightmap", "splatmap", "topologymap"]);

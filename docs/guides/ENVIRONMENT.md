@@ -37,10 +37,25 @@ test; it does not skip it.
 
 | variable | effect | value | read at | unset |
 |---|---|---|---|---|
-| `RUST_SERVER_DIR` | Root of the dedicated-server install. Supplies the default `RustNative.dll` (`<dir>/RustDedicated_Data/Plugins/x86_64/RustNative.dll`, overridden by `--dll`) and the default `MAPX_MONUMENTS_BUNDLE`. | directory | `worldgen/src/cli/env.rs:39` | `C:/rust-builds/staging-25675327` |
+| `RUST_SERVER_DIR` | Root of the dedicated-server install. Supplies the default `RustNative.dll` (`<dir>/RustDedicated_Data/Plugins/x86_64/RustNative.dll`, overridden by `--dll`) and the default `MAPX_MONUMENTS_BUNDLE`. | directory | `worldgen/src/cli/env.rs` | the target build's install ([TARGET-BUILD](../status/TARGET-BUILD.md)) |
 
-The same default is repeated in `scripts/paths.sh:4`, `scripts/paths.ps1:3-5` (`/steam` on Linux) and
-`Taskfile.yml:4`.
+The default comes from `port-build.env` at the repo root, the one place the target build is pinned;
+`scripts/paths.{sh,ps1}`, the Taskfile and `env.rs` read it rather than repeating it.
+
+## Artefacts — `generate` without `--schedule`
+
+Read only by `generate` (and `doctor`) when no `--schedule` is given; see
+[QUICKSTART](QUICKSTART.md). Each fills only what the flags and the variables above left unset.
+
+| variable | effect | value | read at | unset |
+|---|---|---|---|---|
+| `MAPX_BUILD` | Which `<build>/` the artefacts and bakes are taken from. Differing from the install's buildid is reported as a vintage cross, not refused. | steam buildid | `cli/artefacts.rs` `fill` | `"buildid"` of `<RUST_SERVER_DIR>/steamapps/appmanifest_258550.acf` |
+| `MAPX_ARTEFACTS` | Root holding `<build>/{schedule,rules,manifest.json}` (`task artefacts`). | directory | `cli/artefacts.rs` `artefacts_root` | `<checkout>/artefacts` |
+| `MAPX_BAKES` | Root holding `<build>/` bakes (`task bake`); each file fills the matching `MAPX_*` bake variable that is unset. | directory | `cli/artefacts.rs` `bakes_root` | `<checkout>/bakes` |
+
+`generate --custom` also reads `MAPX_CUSTOM_PREFABS`: the directory `customPrefab.id` resolves in,
+as `<dir>/<id>.map` (`cli/env.rs`, `custom::adapt::custom_prefab`). Unset, every `customPrefab` is
+refused as unsupported. See [CUSTOM-GENERATOR](CUSTOM-GENERATOR.md).
 
 ## Bakes
 
@@ -82,6 +97,12 @@ the sibling search finds it (`pipeline/genesis.rs:59`).
 `MAPX_WTL_EXACT` is the only variable in this class. Because it is a presence flag,
 `MAPX_WTL_EXACT=0` turns it **on**. Do not leave it exported in a shell used for `chain`, `verify`,
 `golden` or `mapcheck`.
+
+## Switches — speed only
+
+| variable | effect | value | read at | unset |
+|---|---|---|---|---|
+| `MAPX_EROSION` | `gpu` runs erosion's 512 iterations on CUDA; output is bit-identical (docs/perf/PERF-EROSION.md §19). Needs a `--features gpu-cuda` build, else it warns and runs on the CPU. Also the default of `worldgen-lab --erosion`. | `cpu` or `gpu`; anything else panics | `stages/erosion.rs` (`Backend::from_env`) | CPU |
 
 ## Debug probes and dumps
 

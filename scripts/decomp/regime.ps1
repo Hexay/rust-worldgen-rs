@@ -19,24 +19,12 @@ param(
 . (Join-Path (Split-Path -Parent $PSCommandPath) 'common.ps1')
 
 if (-not $Query) { throw 'usage: decomp:regime -- [<Type>.]<Method>' }
-$cfg = Get-DecompConfig
-$repo = Get-DecompRoot
 
 $type, $method = if ($Query -match '^(.+)\.([^.]+)$') { $Matches[1], $Matches[2] } else { $null, $Query }
 
-# ---- cache -------------------------------------------------------------------------------------
-# Bodies outside the worldgen closure are not committed, and a caller search has to see all of them,
-# so this keeps a full decompile keyed on the assembly hash. Gitignored; rebuilt when the build moves.
+# A caller search has to see bodies outside the committed closure.
 $managed = Resolve-ManagedDir $ManagedDir
-$stamp = (Get-FileHash (Join-Path $managed 'Assembly-CSharp.dll') -Algorithm SHA256).Hash.Substring(0, 12).ToLower()
-$cache = Join-Path $repo ".decomp-cache/$stamp"
-
-if ($Refresh -and (Test-Path $cache)) { Remove-Item $cache -Recurse -Force }
-if (-not (Test-Path $cache)) {
-    Assert-IlspyPin $cfg.ilspycmdVersion -AllowVersionDrift:$AllowVersionDrift | Out-Null
-    Write-Host "building decompile cache for build $stamp (one-off, ~30 s) ..." -ForegroundColor DarkGray
-    Invoke-Decompile -ManagedDir $managed -Assemblies $cfg.assemblies -OutDir $cache | Out-Null
-}
+$cache = Get-DecompCache -ManagedDir $managed -Refresh:$Refresh -AllowVersionDrift:$AllowVersionDrift
 
 # ---- scan --------------------------------------------------------------------------------------
 $declRe = '^(?<indent>\t*)(?<decl>(?:public|protected|internal|private|static|abstract|sealed|virtual|override|readonly|const|extern|unsafe|partial|new|async|volatile|explicit|implicit|delegate|event|fixed)\b.*)$'

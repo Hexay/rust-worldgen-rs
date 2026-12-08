@@ -5,6 +5,7 @@ pub mod decor_component;
 pub(crate) mod dungeon;
 pub mod envvolume;
 pub mod monument;
+pub mod names;
 pub mod order;
 pub mod spawnfilter;
 pub(crate) mod terrain_checks;

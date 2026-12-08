@@ -188,3 +188,21 @@ Four things that were not obvious:
 - A 4500 leg for both dungeon stages.
 - `dungeon.rs` and `worldspacegrid.rs` hold two transcriptions of `WorldSpaceGrid.ClosestGridCell`.
   Unifying them moves code under a green row, so it wants its own change and its own re-score.
+
+## Dungeons — corrections to the superseded 2026-09-02 plan
+
+Folded in from `DUNGEON-PLAN.md` (deleted 2026-12-08). Both stages were ported the same day the plan
+was written; the plan's interim "52/54 segments" was the two sign-of-zero misses, closed by the
+54/54 above. Three corrections kept because each would cost time to rediscover:
+
+1. **`OrderByDescending` appears twice in `GenerateDungeonBase`, not three times** — the entrance
+   pass and the second-end pass. The third is in `GenerateDungeonGrid` (`array5` by `Priority`).
+   Counted against the build-287 decompile.
+2. **The oracle key in `dungeon.json` is `segments`, not `segmentsTotal`** (the C# field name).
+3. **The grid stage has no segment-level oracle.** `dungeon.json`'s `GenerateDungeonGrid` entry
+   carries entrances and folders only. The grid port is scored against `prefabs.json`'s `"Dungeon"`
+   records, a stronger oracle: prefab id, position, euler rotation and scale per spawn.
+
+`dungeonrules.json` was ~662 MB per capture, ~634 MB of it `$depth` stubs (5,875,260) from the
+`prefabAttribute`/`gameManager` back-references in `PrefabRules.Attributes`; fixed at source in
+039d01b by dropping them, as `AssetRuleSweep` already did. Size, not loss: no `$budget` marker.

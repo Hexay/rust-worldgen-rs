@@ -13,8 +13,8 @@ fn the_dumped_ring_chain_matches_a_re_run_of_the_ring_stage() {
     use crate::stages::powerline_layout::road_ring;
     use crate::terrain::{Terrain, POSITION_Y};
 
-    let trace = crate::testkit::trace("25675327-4500-1337");
-    let dumped = crate::stagekit::path::dump::read(&trace.join("snapshots/067-GenerateRoadRing"), "Road")
+    let trace = crate::testkit::port_trace("4500-1337");
+    let dumped = crate::stagekit::path::dump::read(&crate::testkit::stage(&trace, "GenerateRoadRing"), "Road")
         .expect("the ring's -out snapshot");
     let [ring] = &dumped[..] else { panic!("expected one road at the ring boundary") };
     let Procgen::Nodes(nodes) = &ring.procgen else { panic!("the ring dump carries no chain") };

@@ -9,9 +9,15 @@ usage:
                    [--iter-truth FILE] [--iter-hashes FILE]
                    [--dump-iters N,M] [--iter-dumps DIR] [--profile] [--bandwidth] [--domains]
                    [--activity] [--freeze D] [--profile-save FILE] [--profile-baseline FILE]
+                   [--erosion cpu|gpu|diff]
   worldgen-lab cost   --size N [--seed N] [--threads N] [--trig ..] [--quirks ..] [--slerp ..]
                    [--profile] [--bandwidth] [--domains] [--activity] [--freeze D] [--mem]
-                   [--profile-save FILE] [--profile-baseline FILE]
+                   [--profile-save FILE] [--profile-baseline FILE] [--erosion cpu|gpu]
+
+  --erosion gpu runs the 512 iterations on CUDA (build with --features gpu-cuda); the default is
+  MAPX_EROSION, which is also how generate and chain select it. Falls back to the CPU, with a
+  warning, when it cannot. --erosion diff runs both on the same input and names the first iteration
+  each of the six arrays diverged at; --quirks then reaches the CPU side only, which is the control.
 
   cost times the ported stages end to end from (seed, size) alone, with no trace, and prints the
   per-stage wall time and the cumulative cost of rejecting a seed at each exit. Timings only: the
@@ -168,8 +174,9 @@ usage:
   where that transfer is harness traffic a production run would never pay. It checks nothing: the
   verdict line says so, and a timing run is not a result.
 
-  worldgen generate --seed N --size N --schedule TRACEDIR [--rules TRACEDIR] [--out FILE.map]
+  worldgen generate --seed N --size N [--schedule TRACEDIR] [--rules TRACEDIR] [--out FILE.map]
                     [--partial] [--timestamp MS] [--snapshots SNAPSHOTS] [--threads N] [--profile]
+  worldgen doctor   [--size N]
 
   generate is the worker driver: every ported stage in schedule order from (seed, size), reading NO
   world capture. chain walks a capture and scores each boundary against it; there is nothing here to
@@ -180,10 +187,15 @@ usage:
     not ported  no registry entry
     NEEDS       the implementation exists and could not run; the message names what is missing
 
+  Without --schedule, generate reads the build's artefacts and bakes: artefacts/<build>/ (task
+  artefacts) and bakes/<build>/ (task bake), <build> being RUST_SERVER_DIR's installed buildid
+  (MAPX_BUILD overrides; MAPX_ARTEFACTS and MAPX_BAKES move the roots). It refuses before the first
+  stage when any is missing; doctor prints the same checks with the command that fixes each.
+
   --schedule supplies the stage sequence, read from a trace's stages.jsonl. Only the class,
-  Description, seed OFFSET and scene fields are taken, and all four are static per (build, size) —
-  measured across seeds, WORKER-PLAN §2a. Orders are NOT carried over: they are a running record
-  counter that moves with the world, so one seed's numbering cannot number another's stages.
+  Description, seed OFFSET and scene fields are taken, and all four are static per build — identical
+  across every captured size and seed, docs/guides/QUICKSTART.md \"Sizes\". Orders are NOT carried
+  over: they are a running record counter that moves with the world.
 
   --rules points at a rules trace and decides where the work directory is created — as a SIBLING of
   it, because monument::rules::locate and assetrules::locate search beside and under the trace they are

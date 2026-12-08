@@ -22,31 +22,41 @@ it looks green. If it happens, capture the failing row names first: that is the 
 distinguishes this from a real intermittent, and a green re-run proves nothing on its own.
 #>
 param(
-    [string]$Trace = "$PSScriptRoot/../../traces/25675327-1000-12345",
+    [string]$Trace,
     [int]$Seed = 12345,
     [int]$Size = 1000,
-    [string]$Dll = $(. "$PSScriptRoot/../paths.ps1"; "$RustServerDir/RustDedicated_Data/Plugins/x86_64/RustNative.dll"),
+    [string]$Dll,
+    # Cargo profile to build and run: `release` for anything timed, `fast` for correctness (same floats).
+    [ValidateSet('release', 'fast')]
+    [string]$CargoProfile = 'release',
     [switch]$VerboseOutput
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../paths.ps1"
+if (-not $Dll) { $Dll = "$RustServerDir/RustDedicated_Data/Plugins/x86_64/RustNative.dll" }
 
-# -Seed and -Size default independently of -Trace, so `verify.ps1 -Trace traces/25675327-4500-1337` alone
+# -Seed and -Size default independently of -Trace, so `verify.ps1 -Trace traces/<build>-4500-1337` alone
 # would run the whole table at 12345/1000 and report failures that look like porting bugs. The
 # defaults belong to the default trace only.
 if ($PSBoundParameters.ContainsKey('Trace') -and -not ($PSBoundParameters.ContainsKey('Seed') -and $PSBoundParameters.ContainsKey('Size'))) {
-    Write-Error "-Trace given without -Seed and -Size: a trace does not carry them, and the defaults belong to traces/25675327-1000-12345"
+    Write-Error "-Trace given without -Seed and -Size: a trace does not carry them, and the defaults belong to traces/$PortBuild-1000-12345"
+    exit 1
+}
+if (-not $Trace) { $Trace = "$PSScriptRoot/../../traces/$PortBuild-1000-12345" }
+if (-not (Test-Path $Trace)) {
+    Write-Error "no trace at $Trace — capture it first (docs/guides/PROBE-RUNBOOK.md)"
     exit 1
 }
 
 $worldgen = Join-Path $PSScriptRoot '../../worldgen'
-$exe = Join-Path $worldgen 'target/release/worldgen-lab.exe'
+$exe = Join-Path $worldgen "target/$CargoProfile/worldgen-lab.exe"
 $Trace = (Resolve-Path $Trace).Path
 $snapshots = Join-Path $Trace 'snapshots'
 
-Write-Host "building..." -ForegroundColor DarkGray
+Write-Host "building ($CargoProfile)..." -ForegroundColor DarkGray
 Push-Location $worldgen
-try { $build = cargo build --release 2>&1 | Out-String } finally { Pop-Location }
+try { $build = cargo build --profile $CargoProfile 2>&1 | Out-String } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {
     Write-Host $build
     Write-Error "build failed"
@@ -56,10 +66,8 @@ if ($VerboseOutput) { Write-Host $build -ForegroundColor DarkGray }
 
 $results = [System.Collections.ArrayList]::new()
 
-# The build the port currently targets. Bump it as part of a lockstep run, after re-capturing and
-# getting the table green again — it is the one number that says which game this port is a port of.
-# A protocol, not a steam buildid: it is compared with the number in `mapFileName` (buildid 25675327 = 289).
-$PortBuild = 289
+# $PortProtocol (port-build.env, via paths.ps1) is compared with the number in `mapFileName`: a
+# protocol, not a steam buildid.
 
 # The build a trace came from, so a fixture the game has since moved past cannot be read as a
 # porting bug. `world.json` records it in `mapFileName` (proceduralmap.<size>.<seed>.<build>.map).
@@ -69,7 +77,7 @@ if (Test-Path $worldJson) {
     $mapName = (Get-Content $worldJson -Raw | ConvertFrom-Json).mapFileName
     if ($mapName -match '\.(\d+)\.map$') { $traceBuild = [int]$Matches[1] }
 }
-$staleBuild = $traceBuild -and $traceBuild -ne $PortBuild
+$staleBuild = $traceBuild -and $traceBuild -ne $PortProtocol
 
 # A failure against a trace from another build is reported, not counted. The port cannot match two
 # games at once, and a red row here means "this changed since build N" — which is information worth
@@ -342,7 +350,7 @@ $passed = @($results | Where-Object Result -eq 'PASS').Count
 
 $colour = if ($failed -gt 0) { 'Red' } else { 'Green' }
 $tally = "$passed passed, $failed failed, $skipped skipped"
-if ($stale) { $tally += ", $stale stale (build $traceBuild, port targets $PortBuild)" }
+if ($stale) { $tally += ", $stale stale (build $traceBuild, port targets $PortProtocol)" }
 if ($degradedRows) { $tally += ", $degradedRows degraded (this trace cannot settle them — see the row detail)" }
 Write-Host $tally -ForegroundColor $colour
 exit $failed

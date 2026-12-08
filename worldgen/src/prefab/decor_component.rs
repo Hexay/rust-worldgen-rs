@@ -36,11 +36,23 @@ pub struct DecorComponent {
     pub(crate) is_root: bool,
 }
 
-/// `SeedEx.Seed(this Vector3, uint)`. The sum is not at any of Mono's narrowing points, so it
-/// stays wide; the cast truncates toward zero and wraps, which is what `conv.u4` does on x64.
+/// `SeedEx.Seed(this Vector3, uint)` since 27148878: each product and partial sum is stored to a
+/// float local, so it rounds to f32 at every step; `WholePart` then truncates through `long` and
+/// wraps to `uint`, or yields 0 outside `long`'s range (and for NaN).
 pub(crate) fn seed_vec3(v: Vec3, base_seed: u32) -> u32 {
-    let sum = v.x as f64 * 10.0 + v.y as f64 * 100.0 + v.z as f64 * 1000.0;
-    base_seed.wrapping_add(sum as i64 as u32)
+    let x = (v.x as f64 * 10.0) as f32;
+    let y = (v.y as f64 * 100.0) as f32;
+    let z = (v.z as f64 * 1000.0) as f32;
+    let sum = ((x as f64 + y as f64) as f32 as f64 + z as f64) as f32;
+    base_seed.wrapping_add(whole_part(sum as f64))
+}
+
+fn whole_part(sum: f64) -> u32 {
+    if sum > -9.223372036854776e18 && sum < 9.223372036854776e18 {
+        sum as i64 as u32
+    } else {
+        0
+    }
 }
 
 /// Called with `(seed before, seed after, result)` for every draw, in order — the shape the

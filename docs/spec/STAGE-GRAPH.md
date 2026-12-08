@@ -13,14 +13,17 @@ time) and one on `PlaceDecorUniform` (the base call). Each such extra record shi
 
 | size | `2 * # + 1` holds | `+1` from | `+2` from |
 |---|---|---|---|
-| 1000 | `#0`–`#81` (`#40` emits one record only) | `#82` | — |
-| 4500 | `#0`–`#40` | `#41`–`#81` | `#82` |
+| 1000 | `#0`–`#82` (`#40` emits one record only) | `#83` | — |
+| 4500 | `#0`–`#40` | `#41`–`#82` | `#83` |
 
 Read the order off `traces/<run>/stages.jsonl` rather than deriving it; the arithmetic is a sanity
 check, not the source of truth.
 
-The stage **count** is build-dependent: build-286 traces have 90 rows, the current build 91 —
-`PlaceWaterTreatmentPipes` was added since. Any doc pinning "91 stages" is pinning one build.
+The stage **count** is build-dependent: build-286 traces have 90 rows, 25675327 91
+(`PlaceWaterTreatmentPipes` added), 27148878 92 (`#80 GenerateRailLift` added, order 161 @1000).
+Any doc pinning a stage count is pinning one build. Row numbers below are 27148878's; the orders
+quoted in the notes after the table are 25675327's, two lower from `#80` on. The 4500 row of the
+table above is inferred for 27148878 — no 4500 capture of that build exists yet.
 
 Timings are the `ms` fields of `traces/*/stages.jsonl` and are indicative only — they move with the
 build and the machine, and are not re-measured every wipe. For the two double-`Process` rows the
@@ -108,32 +111,37 @@ figure is the base call; the outer record is given in the row.
 | 77 | PlaceRoadObjects | Road Objects |  | 11.7 | 147.0 |
 | 78 | PlaceDecorUniform | Roadside Wrecks | decor/v3_road_vehicles | 2.8 | 4.6 |
 | 79 | PlaceDecorUniform | Roadside Wrecks | decor/v3_road_vehicles_snow | 2.6 | 4.3 |
-| 80 | GenerateTerrainMesh | Terrain Mesh |  | 52.4 | 840.9 |
-| 81 | PlaceJungleVines | Place Vine Trees | resource/vine_swinging | 3.0 | 50.4 |
-| 82 | GenerateRailMeshes | Rail Meshes |  | 0.1 | 3635.6 |
-| 83 | GenerateRoadMeshes | Road Meshes |  | 14.6 | 125.0 |
-| 84 | GenerateWireMeshes | Wire Meshes |  | 3.4 | 19.4 |
-| 85 | ProcessProceduralObjects | Procedural Objects |  | 40.3 | 2758.9 |
-| 86 | GenerateOceanTopology | Ocean Topology |  | 54.4 | 409.2 |
-| 87 | GenerateCliffTopology | Cliff Topology |  | 16.3 | 243.5 |
-| 88 | GenerateClutterTopology | Clutter Topology |  | 2.8 | 34.1 |
-| 89 | GenerateTextures | Terrain Textures |  | 2.2 | 117.5 |
-| 90 | CollateTrainTracks | Train Track Collation |  | 69.2 | 2950.0 |
+| 80 | GenerateRailLift | Rail Lift |  | 44.9 | — |
+| 81 | GenerateTerrainMesh | Terrain Mesh |  | 52.4 | 840.9 |
+| 82 | PlaceJungleVines | Place Vine Trees | resource/vine_swinging | 3.0 | 50.4 |
+| 83 | GenerateRailMeshes | Rail Meshes |  | 0.1 | 3635.6 |
+| 84 | GenerateRoadMeshes | Road Meshes |  | 14.6 | 125.0 |
+| 85 | GenerateWireMeshes | Wire Meshes |  | 3.4 | 19.4 |
+| 86 | ProcessProceduralObjects | Procedural Objects |  | 40.3 | 2758.9 |
+| 87 | GenerateOceanTopology | Ocean Topology |  | 54.4 | 409.2 |
+| 88 | GenerateCliffTopology | Cliff Topology |  | 16.3 | 243.5 |
+| 89 | GenerateClutterTopology | Clutter Topology |  | 2.8 | 34.1 |
+| 90 | GenerateTextures | Terrain Textures |  | 2.2 | 117.5 |
+| 91 | CollateTrainTracks | Train Track Collation |  | 69.2 | 2950.0 |
+
+`#80 GenerateRailLift` (27148878+) lifts rail nodes the terrain pokes through and raises
+embankments under lifted or floating track (`stages/rail/lift.rs`). It writes height and the rail
+paths; at size 1000 there are no rails and it is an identity boundary.
 
 The two double-`Process` rows:
 
 - `#40 PlaceWaterTreatmentPipes` — one record at size 1000 (base does not fire); at 4500 orders
   81 (self, 300.5 ms outer) and 82 (`PlaceDecorUniform`, 25.2 ms).
-- `#81 PlaceJungleVines` — two records at both sizes; the self record is the outer time.
+- `#82 PlaceJungleVines` — two records at both sizes; the self record is the outer time.
 
-`#85 ProcessProceduralObjects` (order 172 @1000, 173 @4500) is the deferred sink for the mesh
-stages: `#15/#80/#82/#83/#84` attach `AddToHeightMap`/`AddToWaterMap`/`AddToAlphaMap` components
+`#86 ProcessProceduralObjects` (order 172 @1000, 173 @4500) is the deferred sink for the mesh
+stages: `#15/#81/#83/#84/#85` attach `AddToHeightMap`/`AddToWaterMap`/`AddToAlphaMap` components
 whose effects all land at that one order, so no snapshot boundary can score those stages'
 *component* effects individually. `layers.json` records layer name and byte count only — it looks
 like it could score `World.AddMap` and cannot.
 
-**Corrected 2026-09-02.** That does not make all five unscorable. `#80 GenerateTerrainMesh` writes
+**Corrected 2026-09-02.** That does not make all five unscorable. `#81 GenerateTerrainMesh` writes
 the `.map`'s seventh layer directly, at its own order (161 @1000, 162 @4500), via
 `World.AddMap("terrain", …)` — it is ported and exact, and the *timing* is the content: it takes the
-height map before the road/rail bake, where `#89 GenerateTextures` takes it after. The other four
+height map before the road/rail bake, where `#90 GenerateTextures` takes it after. The other four
 mutate nothing a `.map` contains and are out of scope; see PORT-STATUS §F.

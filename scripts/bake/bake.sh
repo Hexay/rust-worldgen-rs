@@ -9,7 +9,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 . "$ROOT/scripts/paths.sh"
 SERVER=${1:-$RUST_SERVER_DIR}
-# The manifest, not steamcmd's exit code — see docs/guides/DECOMP-DIFF.md step 0. A +force_install_dir install keeps it
+# The manifest, not steamcmd's exit code — see the repo CLAUDE.md. A +force_install_dir install keeps it
 # in <server>/steamapps.
 ACF=$SERVER/steamapps/appmanifest_258550.acf
 [ -f "$ACF" ] || ACF=$SERVER/../../appmanifest_258550.acf
@@ -45,8 +45,10 @@ cargo build --release -q --features physx --target-dir "$ROOT/worldgen/target/ph
 
 # Monument TerrainPlacement textures — docs/guides/PLACEMENT-BAKE.md "Running it". Without MAPX_PLACEMENTS the
 # port keys this on a %TEMP% path, which a temp sweep deletes, and every monument stage then blocks.
-cargo build --release -q --manifest-path "$ROOT/tools/rustmap-assets/Cargo.toml" --bin manifest
-"$ROOT/tools/rustmap-assets/target/release/manifest.exe" "$SHARED/content.bundle" \
+# The sibling of the main checkout, not of $ROOT: a worktree sits three directories deeper.
+VIEWER=$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")/../viewer
+cargo build --release -q --manifest-path "$VIEWER/Cargo.toml" -p rustmap-assets --bin manifest
+"$VIEWER/target/release/manifest.exe" "$SHARED/content.bundle" \
   --guids "$OUT/cache/guids.tsv" --pool "$OUT/cache/pool.tsv"
 cargo build --release -q --manifest-path "$ROOT/tools/placementbake/Cargo.toml"
 "$ROOT/tools/placementbake/target/release/placementbake.exe" "$SHARED/monuments.bundle" \

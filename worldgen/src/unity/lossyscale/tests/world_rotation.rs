@@ -33,7 +33,7 @@ fn product(a: Quat, b: Quat, spelling: u8) -> Quat {
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn world_rotation_spellings_against_captured_getters() {
     let transforms =
-        std::fs::read(crate::testkit::trace("25675327-1000-12345-procobj/procobj-transforms.bin")).unwrap();
+        std::fs::read(crate::testkit::port_trace("1000-12345-procobj/procobj-transforms.bin")).unwrap();
     let transforms = read_transforms(&transforms).unwrap();
     let same = |a: Quat, b: Quat| {
         let bits = |q: Quat| [q.x.to_bits(), q.y.to_bits(), q.z.to_bits(), q.w.to_bits()];

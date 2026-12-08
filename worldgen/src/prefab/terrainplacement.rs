@@ -21,6 +21,7 @@
 
 pub(crate) mod apply;
 pub(crate) mod bake;
+pub(crate) mod blend;
 pub(crate) mod maps;
 pub(crate) mod monument;
 pub(crate) mod mountain;

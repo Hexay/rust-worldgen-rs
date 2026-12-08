@@ -7,7 +7,7 @@ use crate::unity::quat::{quat, Quat};
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn spawn_rotation_path_against_capture() {
-    let bytes = std::fs::read(crate::testkit::trace("25675327-1000-12345-procobj/spawn-rotations.bin")).unwrap();
+    let bytes = std::fs::read(crate::testkit::port_trace("1000-12345-procobj/spawn-rotations.bin")).unwrap();
     let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
     let q = |at: usize| quat(f(at), f(at + 4), f(at + 8), f(at + 12));
     const RECORD: usize = 16 * 4 + 12 + 1;

@@ -38,7 +38,7 @@ namespace MapExplorer.WorldProbe
     ///
     /// MAPX_DUNGEON_DUMP=1 enables it.
     /// </summary>
-    internal static class DungeonDump
+    internal static partial class DungeonDump
     {
         private static readonly List<object> _rules = new List<object>();
         private static readonly HashSet<string> _seenRules = new HashSet<string>(StringComparer.Ordinal);
@@ -241,6 +241,7 @@ namespace MapExplorer.WorldProbe
                 LoadFolder<DungeonGridCell>(__instance, "UpwardsFolder");
                 LoadFolder<DungeonGridCell>(__instance, "TransitionFolder");
                 LoadFolder<DungeonGridLink>(__instance, "LinkFolder");
+                _gridBlockers = GridBlockers();
                 Flush();
             }
             catch (Exception e) { Trace.Warn("dungeon dump: grid prefix — " + e.Message); }
@@ -272,6 +273,7 @@ namespace MapExplorer.WorldProbe
                     { "transitionFolder", Field(__instance, "TransitionFolder") },
                     { "linkFolder", Field(__instance, "LinkFolder") },
                     { "entrances", GridEntrances() },
+                    { "blockers", _gridBlockers },
                 });
                 Flush();
             }

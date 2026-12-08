@@ -1,5 +1,7 @@
 # Port status — measured 2026-09-01
 
+> **History.** Current target and status: [TARGET-BUILD](../status/TARGET-BUILD.md); last verified results: README § Status.
+
 > **§A and §B are superseded by [COVERAGE.md](../status/COVERAGE.md) (2026-09-02).** The "6 of 91 verified"
 > and the SKIP tally below predate the whole-pipeline captures. Read docs/status/COVERAGE.md for what is proven;
 > §C onward (perf, parallelism, worker) still stands.

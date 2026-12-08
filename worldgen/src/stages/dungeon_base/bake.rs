@@ -207,7 +207,8 @@ pub(crate) fn entrances_from_spawns(ctx: &StageCtx, library: &Library) -> Result
                     prefab.name
                 )
             })?;
-            let link_id = index as i64 + 1;
+            // Per run, not per monument: two labs' entrance sockets must never compare equal.
+            let link_id = out.len() as i64 + 1;
             let sockets = link
                 .sockets
                 .iter()
@@ -277,12 +278,9 @@ pub(crate) fn derive_run(ctx: &StageCtx) -> Result<Run, String> {
         ctx.fields.get(key).and_then(Value::string).unwrap_or(fallback).to_string()
     };
     let entrances = entrances_from_spawns(ctx, &library)?;
+    // See `stagekit::dungeon::bake::derive_run`: an empty list is the game's no-op unless the bake has a gap.
     if entrances.is_empty() {
-        let monuments = ctx.spawns.iter().filter(|s| s.category == "Monument").count();
-        return Err(format!(
-            "no entrance could be derived from {monuments} placed Monument spawns — none carries a \
-             DungeonBaseInfo in the bake"
-        ));
+        crate::stagekit::dungeon::bake::require_baked_monuments(ctx, &crate::stagekit::dungeon::bake::open(&ctx.inputs.bakes)?)?;
     }
     Ok(Run {
         connection_type: field("ConnectionType", "UnderwaterLab"),

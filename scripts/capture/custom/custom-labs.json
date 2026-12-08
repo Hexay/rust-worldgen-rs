@@ -1,0 +1,2 @@
+{"underwaterLabsConfiguration": {"generate": "Wanted", "minAmount": 3, "maxAmount": 3,
+  "distanceRules": [{"target": "Underwater Lab A", "minDistance": 2500}]}}

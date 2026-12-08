@@ -29,11 +29,14 @@ pub mod math;
 pub mod runtime;
 pub mod unity;
 pub mod formats;
+pub mod custom;
 pub mod terrain;
 pub mod prefab;
 pub mod stagekit;
 pub mod stages;
 pub mod pipeline;
+pub mod postprocess;
+pub mod search;
 #[cfg(feature = "oracle")]
 pub mod oracle;
 

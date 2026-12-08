@@ -129,7 +129,11 @@ pub(crate) fn read_text(text: &str) -> Result<Vec<MonumentPrefab>, String> {
 /// One record. Public because the rules dump is ~1 GB and cannot be read whole:
 /// [`crate::stagekit::monument::rules`] pulls single objects out of it by folder or name, and they have to
 /// parse through the same code as a whole-file read rather than a second field list.
+/// Also notes the id's name in [`crate::prefab::names`].
 pub(crate) fn one(entry: &Value) -> Result<MonumentPrefab, String> {
+    if let (Some(id), Some(name)) = (entry.get("id").and_then(Value::i64), entry.get("name").and_then(Value::string)) {
+        crate::prefab::names::note(id as u32, name);
+    }
     {
         {
             let vec3 = |dotted: &str| entry.path(dotted).and_then(Value::vec3).unwrap_or([0.0; 3]);

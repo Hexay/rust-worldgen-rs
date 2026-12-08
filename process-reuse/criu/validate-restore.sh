@@ -62,6 +62,13 @@ rewind_logs() {
 }
 plain() { tr -d '\0' < "${1:-$LOG}" 2>/dev/null; }
 
+# Since 26139947 a boot publishes the map to files.facepunch.com unless both upload convars are off.
+NO_UPLOAD=(+server.autouploadmap false +server.autouploadmapimages false)
+uploaded() {
+    plain "$1" | grep 'uploaded to backend' || return 1
+    echo "  FAIL: the server uploaded to Facepunch's backend despite +server.autouploadmap(images) false"
+}
+
 # 0 match, 1 timeout, 2 process died, 3 stalled. These need different reporting, and collapsing them
 # cost a diagnosis already: a stalled seed looked identical to a broken harness.
 #
@@ -142,7 +149,7 @@ cold_boot() {
     env -u MAPX_BARRIER -u MAPX_RERUN MAPX_HASH=1 \
         ./RustDedicated -batchmode -nographics -logfile "$WORK/$tag.server.log" \
         +server.identity "mapx-$tag" +server.seed "$seed" +server.worldsize "$SIZE" \
-        +server.level "Procedural Map" > "$WORK/$tag.stdout" 2>&1 &
+        +server.level "Procedural Map" "${NO_UPLOAD[@]}" > "$WORK/$tag.stdout" 2>&1 &
     local pid=$!
     wait_for "DONE" "$GEN_TICKS" "$pid" "$WORK/$tag.server.log"
     local rc=$?
@@ -150,6 +157,7 @@ cold_boot() {
         explain $rc "$WORK/$tag.server.log"
         reap "$pid"; settle; return 1
     fi
+    if uploaded "$WORK/$tag.server.log"; then reap "$pid"; settle; return 1; fi
     harvest "$seed" "$tag" "$pid"
     local hrc=$?
     settle
@@ -178,7 +186,7 @@ unset MAPX_RERUN
 # output, for one — makes every later restore fail with "bad size". -logfile has the real output.
 ./RustDedicated -batchmode -nographics -logfile "$WORK/barrier.server.log" \
     +server.identity "mapx-barrier" +server.seed "$SEED_A" +server.worldsize "$SIZE" \
-    +server.level "Procedural Map" > /dev/null 2>&1 &
+    +server.level "Procedural Map" "${NO_UPLOAD[@]}" > /dev/null 2>&1 &
 BPID=$!
 
 wait_for "BARRIER READY" 180 "$BPID" || { echo "FAIL: never parked"; reap "$BPID"; exit 1; }
@@ -229,6 +237,7 @@ restore_with() {
     local rc=$?
     pkill -9 -x RustDedicated 2>/dev/null || true
     sleep 1
+    uploaded "$WORK/barrier.server.log" && return 1
     return $rc
 }
 

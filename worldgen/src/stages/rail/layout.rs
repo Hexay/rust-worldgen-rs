@@ -43,10 +43,14 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let cells = ctx.terrain.splat_len();
     let mut placement = ctx.input.placement.clone().unwrap_or_else(|| vec![false; cells]);
 
-    let monuments = connects::read(ctx)?;
     let (prior, chains) = prior_rails(ctx)?;
 
-    let rails = generate(&sampler, &monuments, &prior, &chains, ctx.debug.rail_probe);
+    let rails = if ctx.inputs.config.above_ground_rails {
+        let monuments = connects::read(ctx)?;
+        generate(&sampler, &monuments, &prior, &chains, ctx.debug.rail_probe)
+    } else {
+        Vec::new()
+    };
     for rail in &rails {
         rail.adjust_placement_map(20.0, sampler.terrain, sampler.slerp, &mut placement);
     }

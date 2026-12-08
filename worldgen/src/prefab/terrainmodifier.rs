@@ -29,6 +29,9 @@ use crate::terrain::sample::{index, normalize_y};
 use crate::terrain::Terrain;
 use crate::unity::Vec3;
 
+/// `TerrainTopology.RIVER`, the only `topologyNot` any modifier passes.
+const RIVER: i32 = 16384;
+
 /// `TerrainHeightSet.Mode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HeightMode {
@@ -152,11 +155,11 @@ fn apply_one(maps: &mut Maps, modifier: &Modifier, pos: Vec3, scale: f32) {
             // so the two multiplies evaluate wide and narrow once at the call.
             let one_over_y = 1.0f32 / maps.terrain.extent.y;
             let d = (opacity as f64 * delta as f64 * one_over_y as f64) as f32;
-            height(maps, norm_x, norm_z, 0.0, d, radius, fade, HeightOp::Add);
+            height(maps, norm_x, norm_z, 0.0, d, radius, fade, HeightOp::Add, 0);
         }
         Kind::HeightRaise => {
             let h = normalize_y(maps.terrain, pos.y);
-            height(maps, norm_x, norm_z, h, opacity, radius, fade, HeightOp::Raise);
+            height(maps, norm_x, norm_z, h, opacity, radius, fade, HeightOp::Raise, 0);
         }
         Kind::HeightSet(mode) => {
             let h = normalize_y(maps.terrain, pos.y);
@@ -165,7 +168,10 @@ fn apply_one(maps: &mut Maps, modifier: &Modifier, pos: Vec3, scale: f32) {
                 HeightMode::Raise => HeightOp::Raise,
                 HeightMode::Lower => HeightOp::Lower,
             };
-            height(maps, norm_x, norm_z, h, opacity, radius, fade, op);
+            // 27148878: `TerrainHeightSet.Apply` fades away from RIVER unless it raises below the ocean.
+            let underwater_raise = mode == HeightMode::Raise && pos.y < crate::terrain::waterlevel::OCEAN_LEVEL;
+            let topology_not = if underwater_raise { 0 } else { RIVER };
+            height(maps, norm_x, norm_z, h, opacity, radius, fade, op, topology_not);
         }
         Kind::SplatSet(id) => splat_set(maps, norm_x, norm_z, id, opacity, radius, fade),
         Kind::SplatRemove(id) => {

@@ -235,7 +235,8 @@ impl Footprint {
         let offset = self.fill_offset;
         let rim = unity::max(self.rim_width, 0.01);
         let feather = unity::max(self.feather, 0.01);
-        let normal = rot.rotate(v3(0.0, 1.0, 0.0));
+        // 27148878: `rot * (worldRotation * Vector3.up)`; an identity `worldRotation` gives the old value bit for bit.
+        let normal = rot.rotate(self.rotation.rotate(v3(0.0, 1.0, 0.0)));
         if normal.y.abs() < 0.0001 {
             return;
         }

@@ -55,9 +55,30 @@ impl DungeonEntrance {
     /// `DungeonGridInfo` to five scalars and carries no `DungeonVolume`, so that fixed offset is
     /// **not captured**; this takes it as zero. Not a guess left untested: the recorded score stream
     /// pins it (see `tests.rs`), and an offset past 3 m on either axis breaks that.
+    ///
+    /// 27148878 added the edge cells: on the outermost grid line only the axis along it is tested,
+    /// and a corner node always rejects.
+    ///
+    /// <!-- spec: Assembly-CSharp/DungeonGridInfo#IsValidSpawnPosition -->
+    /// ```csharp
+    /// float num = (float)(WorldSpaceGrid.CalculateCellCount(TerrainMeta.Size.x, CellSize, WorldSpaceGrid.RoundingMode.Down) - 1) * 0.5f * (float)CellSize;
+    /// bool flag = Mathf.Abs(vector.x) >= num;
+    /// bool flag2 = Mathf.Abs(vector.z) >= num;
+    /// if (flag && flag2) { return false; }
+    /// if (flag) { return Mathf.Abs(vector2.z) > 3f; }
+    /// if (flag2) { return Mathf.Abs(vector2.x) > 3f; }
+    /// ```
     pub(crate) fn is_valid_spawn_position(&self, pos: Vec3, world_size: f32) -> bool {
-        let (cx, cz) = closest_grid_cell(pos.x, pos.z, world_size, self.cell_size as f32);
-        (pos.x - cx).abs() > 3.0 || (pos.z - cz).abs() > 3.0
+        let cell = self.cell_size as f32;
+        let (cx, cz) = closest_grid_cell(pos.x, pos.z, world_size, cell);
+        let edge = (cell_count(world_size, cell) - 1) as f32 * 0.5 * cell;
+        let (dx, dz) = ((pos.x - cx).abs(), (pos.z - cz).abs());
+        match (cx.abs() >= edge, cz.abs() >= edge) {
+            (true, true) => false,
+            (true, false) => dz > 3.0,
+            (false, true) => dx > 3.0,
+            (false, false) => dx > 3.0 || dz > 3.0,
+        }
     }
 }
 

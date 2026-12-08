@@ -1,0 +1,13 @@
+{
+  "harbors": [
+    {
+      "type": "Small Harbor",
+      "biomePreferences": [
+        { "biomeType": "Desert", "selection": "NotWanted" },
+        { "biomeType": "Forest", "selection": "NotWanted" },
+        { "biomeType": "Tundra", "selection": "NotWanted" },
+        { "biomeType": "Jungle", "selection": "NotWanted" }
+      ]
+    }
+  ]
+}

@@ -79,7 +79,7 @@ pub fn prefabs(ours: &[PrefabData], theirs: &[PrefabData]) -> usize {
     1
 }
 
-/// 0 when every path matches field for field and in order. Paths are paired by name, so a wrong
+/// 0 when every path matches field for field and in order. Paths are paired by name (and occurrence), so a wrong
 /// order is reported once rather than as every path differing.
 pub fn paths(ours: &[PathData], theirs: &[PathData]) -> usize {
     let mut failures = 0;
@@ -94,8 +94,14 @@ pub fn paths(ours: &[PathData], theirs: &[PathData]) -> usize {
         failures += 1;
     }
     let mut differing = 0;
+    // Names repeat — GenerateRailSiding names by `Rails.Count`, so 4500/98765 holds two "Rail 14" —
+    // so the k-th path of a name pairs with ours' k-th of that name.
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for b in theirs {
-        let found = match ours.iter().find(|a| a.name == b.name) {
+        let nth = seen.entry(b.name.as_str()).or_default();
+        let k = *nth;
+        *nth += 1;
+        let found = match ours.iter().filter(|a| a.name == b.name).nth(k) {
             None => Some("missing from ours".to_string()),
             Some(a) => first_difference(a, b),
         };

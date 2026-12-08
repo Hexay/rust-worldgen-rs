@@ -4,11 +4,9 @@ Reference for everything in docs/spec/PORT-SPEC.md §6 step 4 that sits *after* 
 the candidate score, `GetDistanceInfo`, `CheckPlacement`, and the five terrain/water/volume
 gates. `OBB.SqrDistance` is the one piece deliberately not covered here — see docs/spec/GJK-SPEC.md.
 
-Short excerpts are verbatim ILSpy 9.0 output from `RustDedicated_Data/Managed/Assembly-CSharp.dll`
-(`OBB` from `Rust.Global.dll`); do not tidy them. Larger bodies are described in prose and pinned
-by hash to the decompiled member (`<!-- spec: Assembly/Type#Member @ hash -->`). Operand order and
-association are the spec; where a body is described rather than quoted, the port's Rust function
-cited beside it is the statement of the exact arithmetic.
+Bodies are verbatim ILSpy 9.0 output from `RustDedicated_Data/Managed/Assembly-CSharp.dll`
+(`OBB` from `Rust.Global.dll`). Do not tidy them; operand order and association are the spec.
+Measurements and history behind these rules: `claude_docs/research/2026-10-03-doc-trims/PLACEMENT-SPEC-evidence.md`.
 
 ## 0. Precision regimes
 
@@ -99,57 +97,116 @@ new PlacementRung(0.5f, 1, allowAdjacentTier: false),
 ```
 
 Either way the minimum distances reach `TryFindSpawn` as **floats**. Then `TryFindSpawn`, in attempt order. `priorityScore` is the priority base, `num2` the running best
-score for this prefab, `num` the count of accepted candidates, `num4` the candidate's score, `num3`
-the filter roll, `num5`/`num7` the same-type and different-type distances divided by the world size.
+score for this prefab, `num` the count of accepted candidates, `num4` the candidate's score:
 
-<!-- spec: Assembly-CSharp/PlaceMonuments#TryFindSpawn @ c729be740f75 -->
-Before the loop: `num` is 0, `num2` is `int.MinValue`, and the draw rectangle is
-`TerrainMeta.Position` to `Position + Size` in x and z. Each of the `attempts` iterations then runs
-these steps in order; any failed test moves on to the next attempt.
+<!-- spec: Assembly-CSharp/PlaceMonuments -->
+```csharp
+int num = 0;
+bool result = false;
+int num2 = int.MinValue;
+SpawnInfo spawnInfo = default(SpawnInfo);
+for (int i = 0; i < attempts; i++)
+{
+    float x2 = SeedRandom.Range(ref seed, x, max);
+    float z2 = SeedRandom.Range(ref seed, z, max2);
+    float normX = TerrainMeta.NormalizeX(x2);
+    float normZ = TerrainMeta.NormalizeZ(z2);
+    float num3 = SeedRandom.Value(ref seed);
+    float factor = Filter.GetFactor(normX, normZ);
+    if (factor * factor < num3)
+    {
+        continue;
+    }
+    float height = heightMap.GetHeight(normX, normZ);
+    Vector3 pos = new Vector3(x2, height, z2);
+    Quaternion rot = prefab.Object.transform.localRotation;
+    Vector3 scale = prefab.Object.transform.localScale;
+    Vector3 vector = pos;
+    prefab.ApplyDecorComponents(ref pos, ref rot, ref scale);
+    DistanceInfo distanceInfo = GetDistanceInfo(spawns, prefab, pos, rot, scale, vector);
+    if (distanceInfo.minDistanceSameType < minDistanceSameType || distanceInfo.minDistanceDifferentType < minDistanceDifferentType || ((bool)dungeonEntrance && distanceInfo.minDistanceDungeonEntrance < dungeonEntrance.MinDistance))
+    {
+        continue;
+    }
+    int num4 = priorityScore;
+    if (distanceInfo.minDistanceSameType != float.MaxValue)
+    {
+        float num5 = distanceInfo.minDistanceSameType / (float)World.Size;
+        int num6 = Mathf.RoundToInt((float)priorityScore * num5 * num5 * (1f / 60f) * 2f);
+        if (DistanceSameType == DistanceMode.Min)
+        {
+            num4 -= num6;
+        }
+        else if (DistanceSameType == DistanceMode.Max)
+        {
+            num4 += num6;
+        }
+    }
+    if (distanceInfo.minDistanceDifferentType != float.MaxValue)
+    {
+        float num7 = distanceInfo.minDistanceDifferentType / (float)World.Size;
+        int num8 = Mathf.RoundToInt((float)priorityScore * num7 * num7 * (1f / 60f) * 1f);
+        if (DistanceDifferentType == DistanceMode.Min)
+        {
+            num4 -= num8;
+        }
+        else if (DistanceDifferentType == DistanceMode.Max)
+        {
+            num4 += num8;
+        }
+    }
+    if (num4 <= num2 || !prefab.ApplyTerrainFilters(pos, rot, scale) || !prefab.ApplyTerrainAnchors(ref pos, rot, scale, Filter) || !component.CheckPlacement(pos, rot, scale, minCorners, allowAdjacentTier))
+    {
+        continue;
+    }
+    if ((bool)dungeonEntrance)
+    {
+        Vector3 vector2 = pos + rot * Vector3.Scale(scale, dungeonEntrance.transform.position);
+        Vector3 vector3 = dungeonEntrance.SnapPosition(vector2);
+        pos += vector3 - vector2;
+        if (!dungeonEntrance.IsValidSpawnPosition(vector3))
+        {
+            continue;
+        }
+        vector = vector3;
+    }
+    if (!prefab.ApplyTerrainChecks(pos, rot, scale, Filter) || !prefab.ApplyWaterChecks(pos, rot, scale) || !prefab.ApplyEnvironmentVolumeChecks(pos, rot, scale) || prefab.CheckEnvironmentVolumes(pos, rot, scale, EnvironmentType.Underground | EnvironmentType.TrainTunnels))
+    {
+        continue;
+    }
+```
 
-1. **Draws.** `SeedRandom.Range` for x, then for z, then `SeedRandom.Value` for the roll `num3` —
-   three draws per attempt, always all three. x and z are normalised between the second draw and
-   the third.
-2. **Filter roll.** The stage's `Filter.GetFactor` at the normalised position, squared; the attempt
-   is dropped when the square is strictly below the roll.
-3. **Transform.** `pos` is the drawn x/z at the height map's height; `rot` and `scale` start as the
-   prefab root's `localRotation`/`localScale`. The undecorated `pos` is kept aside as the dungeon
-   reference position, then `ApplyDecorComponents` mutates all three.
-4. **Distance reject.** `GetDistanceInfo` (§2) takes the decorated transform and the reference
-   position. The attempt is dropped when the same-type minimum is below `minDistanceSameType`, or
-   the different-type minimum is below `minDistanceDifferentType`, or — only for a prefab with a
-   `DungeonEntrance` — the dungeon-entrance minimum is below that entrance's `MinDistance`.
-5. **Score.** `num4` starts at `priorityScore`. For each of the two minima that is not still
-   `float.MaxValue`, a term is computed and subtracted under `DistanceMode.Min`, added under
-   `Max`, ignored under `Any`; same-type first, then different-type, each against its own mode
-   field. The term is the distance over the world size (stored to a `float` local), squared, times
-   the priority base, the 1/60 scale and a weight of 2 (same type) or 1 (different type), all in
-   one expression handed to `Mathf.RoundToInt`. Exact operand order:
-   `worldgen/src/stagekit/monument/score.rs`, `term_287` and `score`.
-6. **First gate block**, short-circuiting in this order: `num4` not strictly above `num2`;
-   `ApplyTerrainFilters` with **no** global filter; `ApplyTerrainAnchors` with the stage `Filter`
-   (it may move `pos`); `CheckPlacement` with the caller's `minCorners` and `allowAdjacentTier`.
-7. **Dungeon entrance**, only when the prefab has one. The entrance's world anchor is its baked
-   `transform.position` scaled, rotated and offset by the candidate transform. `SnapPosition` snaps
-   it, `pos` is shifted by the snap delta, and `IsValidSpawnPosition` on the snapped anchor can
-   drop the attempt. The snapped anchor replaces the reference position.
-8. **Second gate block**, in order: `ApplyTerrainChecks` with the stage `Filter`,
-   `ApplyWaterChecks`, `ApplyEnvironmentVolumeChecks`, then `CheckEnvironmentVolumes` for
-   `Underground | TrainTunnels`, which rejects on **true**.
-9. **Boat path.** For each `TerrainPathConnect` child of type `Boat`, an undirected path search
-   from the connect point to the eight map-edge points; the first one with no route drops the
-   attempt. See PORT-SPEC §6 step 4 and "Boat-path check" in §5; five prefabs only.
-10. **Accept.** A `SpawnInfo` is filled from the prefab and the final `pos`/`rot`/`scale`, plus the
-    dungeon flag and reference position when there is an entrance. It becomes the result, `num2`
-    takes `num4`, and `num` is incremented. The loop ends when `num` reaches 8 or when
-    `DistanceDifferentType` is `DistanceMode.Any`.
+Then `bool flag = false;` and the `TerrainPathConnect` boat-pathfinder loop, which sets `flag` when
+no undirected path reaches the map edge — see PORT-SPEC §6 step 4; five prefabs only. The accept
+block that follows it is:
 
-Port: `worldgen/src/stagekit/monument/placement/search.rs`, `try_find_spawn` (batched; gates in
-`evaluate.rs` `Search::settle`, reject test in `score.rs` `too_close_at`).
+<!-- spec: Assembly-CSharp/PlaceMonuments -->
+```csharp
+if (!flag)
+{
+    SpawnInfo spawnInfo2 = default(SpawnInfo);
+    spawnInfo2.prefab = prefab;
+    spawnInfo2.position = pos;
+    spawnInfo2.rotation = rot;
+    spawnInfo2.scale = scale;
+    if ((bool)dungeonEntrance)
+    {
+        spawnInfo2.dungeonEntrance = true;
+        spawnInfo2.dungeonEntrancePos = vector;
+    }
+    num2 = num4;
+    spawnInfo = spawnInfo2;
+    result = true;
+    num++;
+    if (num >= 8 || DistanceDifferentType == DistanceMode.Any)
+    {
+        break;
+    }
+}
+```
 
-`TryFindSpawn` returns whether anything was accepted, handing back the last accepted `SpawnInfo` as
-`resultSpawn` and `num2` as `resultScore`; the caller adds the winner to the spawn list. The group
-level:
+`TryFindSpawn` returns `result`, handing back `spawnInfo` as `resultSpawn` and `num2` as
+`resultScore`; the caller adds the winner to the spawn list. The group level:
 
 <!-- spec: Assembly-CSharp/PlaceMonuments -->
 ```csharp
@@ -257,30 +314,68 @@ public DistanceMode DistanceDifferentType;
 `DistanceDifferentType` has no initialiser, so it is `DistanceMode.Any`. These are the raw
 serialised values; both phases above pass them through `RelaxDistance` before the gate sees them.
 
-<!-- spec: Assembly-CSharp/PlaceMonuments#GetDistanceInfo @ 4f9675276bdc -->
-`GetDistanceInfo(spawns, prefab, monumentPos, monumentRot, monumentScale, dungeonPos)` accumulates
-**squared** distances into the six fields and roots them at the end:
-
-1. The three `min*` fields start at `float.MaxValue`, the three `max*` fields at `float.MinValue`.
-2. The candidate's `OBB` is built once, with the four-argument (scaled) constructor, from the
-   candidate transform and `prefab.Component.Bounds`.
-3. If `spawns` is non-null, first pass over it: each spawn gets its own scaled `OBB`, and the
-   squared distance is taken **with the spawn's box as receiver and the candidate's as argument**.
-   It updates the same-type pair when the two prefabs' `Folder` strings are equal, the
-   different-type pair otherwise.
-4. Second pass over `spawns`: for each spawn flagged `dungeonEntrance`, the squared length of its
-   `dungeonEntrancePos` minus `dungeonPos` updates the dungeon-entrance pair.
-5. If `TerrainMeta.Path` is non-null: every `MonumentInfo` in `Path.Monuments` contributes
-   `monument.SqrDistance(candidate box)` to the **different-type** pair regardless of folder, and
-   every `DungeonGridInfo` in `Path.DungeonGridEntrances` contributes its `SqrDistance(dungeonPos)`
-   to the dungeon-entrance pair.
-6. Each of the six fields is replaced by its `Mathf.Sqrt` unless it still equals its sentinel
-   exactly.
-
-Every update is a strict comparison (below the running minimum, above the running maximum), so a
-tie keeps the earlier value. Port: `worldgen/src/stagekit/monument/distanceinfo.rs`,
-`get_distance_info` — it keeps only the three minima and adds bounding-sphere pruning and an early
-reject that do not change the result.
+<!-- spec: Assembly-CSharp/PlaceMonuments -->
+```csharp
+private DistanceInfo GetDistanceInfo(List<SpawnInfo> spawns, Prefab<MonumentInfo> prefab, Vector3 monumentPos, Quaternion monumentRot, Vector3 monumentScale, Vector3 dungeonPos)
+{
+    DistanceInfo result = default(DistanceInfo);
+    result.minDistanceSameType = float.MaxValue;
+    result.maxDistanceSameType = float.MinValue;
+    result.minDistanceDifferentType = float.MaxValue;
+    result.maxDistanceDifferentType = float.MinValue;
+    result.minDistanceDungeonEntrance = float.MaxValue;
+    result.maxDistanceDungeonEntrance = float.MinValue;
+    OBB oBB = new OBB(monumentPos, monumentScale, monumentRot, prefab.Component.Bounds);
+    if (spawns != null)
+    {
+        foreach (SpawnInfo spawn in spawns)
+        {
+            float num = new OBB(spawn.position, spawn.scale, spawn.rotation, spawn.prefab.Component.Bounds).SqrDistance(oBB);
+            if (spawn.prefab.Folder == prefab.Folder)
+            {
+                if (num < result.minDistanceSameType) { result.minDistanceSameType = num; }
+                if (num > result.maxDistanceSameType) { result.maxDistanceSameType = num; }
+            }
+            else
+            {
+                if (num < result.minDistanceDifferentType) { result.minDistanceDifferentType = num; }
+                if (num > result.maxDistanceDifferentType) { result.maxDistanceDifferentType = num; }
+            }
+        }
+        foreach (SpawnInfo spawn2 in spawns)
+        {
+            if (spawn2.dungeonEntrance)
+            {
+                float sqrMagnitude = (spawn2.dungeonEntrancePos - dungeonPos).sqrMagnitude;
+                if (sqrMagnitude < result.minDistanceDungeonEntrance) { result.minDistanceDungeonEntrance = sqrMagnitude; }
+                if (sqrMagnitude > result.maxDistanceDungeonEntrance) { result.maxDistanceDungeonEntrance = sqrMagnitude; }
+            }
+        }
+    }
+    if (TerrainMeta.Path != null)
+    {
+        foreach (MonumentInfo monument in TerrainMeta.Path.Monuments)
+        {
+            float num2 = monument.SqrDistance(oBB);
+            if (num2 < result.minDistanceDifferentType) { result.minDistanceDifferentType = num2; }
+            if (num2 > result.maxDistanceDifferentType) { result.maxDistanceDifferentType = num2; }
+        }
+        foreach (DungeonGridInfo dungeonGridEntrance in TerrainMeta.Path.DungeonGridEntrances)
+        {
+            float num3 = dungeonGridEntrance.SqrDistance(dungeonPos);
+            if (num3 < result.minDistanceDungeonEntrance) { result.minDistanceDungeonEntrance = num3; }
+            if (num3 > result.maxDistanceDungeonEntrance) { result.maxDistanceDungeonEntrance = num3; }
+        }
+    }
+    if (result.minDistanceSameType      != float.MaxValue) { result.minDistanceSameType      = Mathf.Sqrt(result.minDistanceSameType); }
+    if (result.maxDistanceSameType      != float.MinValue) { result.maxDistanceSameType      = Mathf.Sqrt(result.maxDistanceSameType); }
+    if (result.minDistanceDifferentType != float.MaxValue) { result.minDistanceDifferentType = Mathf.Sqrt(result.minDistanceDifferentType); }
+    if (result.maxDistanceDifferentType != float.MinValue) { result.maxDistanceDifferentType = Mathf.Sqrt(result.maxDistanceDifferentType); }
+    if (result.minDistanceDungeonEntrance != float.MaxValue) { result.minDistanceDungeonEntrance = Mathf.Sqrt(result.minDistanceDungeonEntrance); }
+    if (result.maxDistanceDungeonEntrance != float.MinValue) { result.maxDistanceDungeonEntrance = Mathf.Sqrt(result.maxDistanceDungeonEntrance); }
+    return result;
+}
+```
 
 Notes:
 
@@ -307,28 +402,64 @@ Notes:
 
 ## 3. `MonumentInfo.CheckPlacement`
 
-<!-- spec: Assembly-CSharp/MonumentInfo#CheckPlacement,TierToMask @ a869cb7231b8 -->
-`CheckPlacement(pos, rot, scale, minCorners = 3, allowAdjacentTier = false)`:
+<!-- spec: Assembly-CSharp/MonumentInfo -->
+```csharp
+public bool CheckPlacement(Vector3 pos, Quaternion rot, Vector3 scale, int minCorners = 3, bool allowAdjacentTier = false)
+{
+    OBB oBB = new OBB(pos, scale, rot, Bounds);
+    Vector3 point = oBB.GetPoint(-1f, 0f, -1f);
+    Vector3 point2 = oBB.GetPoint(-1f, 0f, 1f);
+    Vector3 point3 = oBB.GetPoint(1f, 0f, -1f);
+    Vector3 point4 = oBB.GetPoint(1f, 0f, 1f);
+    int topology = TerrainMeta.TopologyMap.GetTopology(point);
+    int topology2 = TerrainMeta.TopologyMap.GetTopology(point2);
+    int topology3 = TerrainMeta.TopologyMap.GetTopology(point3);
+    int topology4 = TerrainMeta.TopologyMap.GetTopology(point4);
+    int num = (allowAdjacentTier ? TierToMaskWithNeighbours(Tier) : TierToMask(Tier));
+    int num2 = 0;
+    if ((num & topology) != 0)
+    {
+        num2++;
+    }
+    if ((num & topology2) != 0)
+    {
+        num2++;
+    }
+    if ((num & topology3) != 0)
+    {
+        num2++;
+    }
+    if ((num & topology4) != 0)
+    {
+        num2++;
+    }
+    if (num2 < minCorners)
+    {
+        return false;
+    }
+    WaterBody componentInChildren = GetComponentInChildren<WaterBody>();
+    if (componentInChildren == null || componentInChildren.Type != WaterBodyType.Lake)
+    {
+        return true;
+    }
+    if (pos.y + componentInChildren.MinWaterLevel() < 1f)
+    {
+        return false;
+    }
+    return true;
+}
 
-1. Builds the candidate's `OBB` with the four-argument (scaled) constructor from `pos`, `scale`,
-   `rot` and the monument's `Bounds`.
-2. Takes four `OBB.GetPoint` corners at `y = 0`, with `(x, z)` in the order `(-1,-1)`, `(-1,1)`, `(1,-1)`, `(1,1)`.
-3. Reads `TerrainMeta.TopologyMap.GetTopology` at each corner (world-position overload).
-4. Picks the tier mask: `TierToMaskWithNeighbours(Tier)` when `allowAdjacentTier`, else
-   `TierToMask(Tier)`.
-5. Counts the corners whose topology shares any bit with the mask. Fewer than `minCorners` fails.
-6. Looks for a `WaterBody` among the monument's children. None, or one whose `Type` is not `Lake`,
-   passes.
-7. With a lake: fails when `pos.y` plus the body's `MinWaterLevel()` is strictly below 1, passes
-   otherwise.
+public static int TierToMask(MonumentTier tier)
+{
+    int num = 0;
+    if ((tier & MonumentTier.Tier0) != 0) { num |= 0x4000000; }
+    if ((tier & MonumentTier.Tier1) != 0) { num |= 0x8000000; }
+    if ((tier & MonumentTier.Tier2) != 0) { num |= 0x10000000; }
+    return num;
+}
+```
 
-`TierToMask` maps each `MonumentTier` flag to one topology bit and ORs them: `Tier0` → `0x4000000`,
-`Tier1` → `0x8000000`, `Tier2` → `0x10000000`. No tier flag gives mask `0`.
-
-Port: `worldgen/src/stagekit/monument/checkplacement.rs` — `check_placement_with` (corner half in
-`corner_topology`), `tier_to_mask`, `tier_to_mask_with_neighbours`.
-
-Supporting bodies. These live in three different types, so they are given separately — `GetPoint`
+Supporting bodies. These live in three different types, so they are quoted separately — `GetPoint`
 is `OBB`'s, not the topology map's, and `Index` is inherited from `TerrainMap`:
 
 <!-- spec: Rust.Global/OBB -->
@@ -339,14 +470,27 @@ public Vector3 GetPoint(float x, float y, float z)
 }
 ```
 
-<!-- spec: Assembly-CSharp/TerrainTopologyMap#GetTopology @ 23021a796402 -->
-`TerrainTopologyMap.GetTopology` is an overload chain (the tag pins every overload, including the
-mask and radius ones). The world-position form normalises `x` and `z` through
-`TerrainMeta.NormalizeX`/`NormalizeZ` into `float` locals; the normalised form maps each through
-`Index`; the integer form reads the cell at row `z`, column `x` of the row-major `res`-wide array
-and returns its raw bitmask. No interpolation, and no clamping beyond `Index`'s. Port:
-`worldgen/src/terrain/sample/maps.rs`, `Sampler::get_topology` and `get_topology_norm`; `Index` is
-`index` in `worldgen/src/terrain/sample/coords.rs`.
+<!-- spec: Assembly-CSharp/TerrainTopologyMap -->
+```csharp
+public int GetTopology(Vector3 worldPos)
+{
+    float normX = TerrainMeta.NormalizeX(worldPos.x);
+    float normZ = TerrainMeta.NormalizeZ(worldPos.z);
+    return GetTopology(normX, normZ);
+}
+
+public int GetTopology(float normX, float normZ)
+{
+    int x = Index(normX);
+    int z = Index(normZ);
+    return GetTopology(x, z);
+}
+
+public int GetTopology(int x, int z)
+{
+    return src[z * res + x];
+}
+```
 
 <!-- spec: Assembly-CSharp/TerrainMap -->
 ```csharp
@@ -365,12 +509,26 @@ public int Index(float normalized)
 }
 ```
 
-<!-- spec: Assembly-CSharp/WaterBody#MinWaterLevel @ 1d89eaeab805 -->
-`WaterBody.MinWaterLevel()` starts from the water body's own world `y`. With a null or empty
-`Triggers` array that is the result. Otherwise it is lowered to the smallest top face
-(`bounds.max.y`) among the non-null trigger colliders, so the result is never above the body's own
-`y`. Not ported: the value is captured per prefab and carried as `LakeWaterBody::min_water_level`
-in `worldgen/src/stagekit/monument/checkplacement.rs`.
+<!-- spec: Assembly-CSharp/WaterBody -->
+```csharp
+public float MinWaterLevel()
+{
+    float num = base.transform.position.y;
+    if (Triggers == null || Triggers.Length == 0)
+    {
+        return num;
+    }
+    Collider[] triggers = Triggers;
+    foreach (Collider collider in triggers)
+    {
+        if (!(collider == null))
+        {
+            num = Mathf.Min(num, collider.bounds.max.y);
+        }
+    }
+    return num;
+}
+```
 
 Notes:
 
@@ -380,7 +538,7 @@ Notes:
 - `y = 0f` kills the `up` term exactly. `x`/`z` are `±1f`, so `x * extents.x` is exact; the only
   rounding is the three Vector3 adds, which round per component at the field store — association is
   `((position + rx) + uy) + fz`, matching GJK-SPEC's corner rule.
-- **At least `minCorners` of the 4 corners must match**, where `minCorners` defaults to 3 but is 3, 2 or 1 depending on which
+- **`num2 >= minCorners` of 4**, where `minCorners` defaults to 3 but is 3, 2 or 1 depending on which
   placement rung the caller is on (§1). With `Tier = (MonumentTier)(-1)` (the default) the mask is `0x1C000000`, so
   a corner passes if it carries any of Tier0/1/2 topology. **`Tier == 0` makes the mask `0` and
   `CheckPlacement` always false** — check the dump before assuming a prefab can ever place.
@@ -430,14 +588,27 @@ public static bool ApplyTerrainFilters(this Transform transform, TerrainFilter[]
 }
 ```
 
-<!-- spec: Assembly-CSharp/TerrainFilter#Filter,CheckPlacementMap,CheckTerrainBounds,CheckTopologyRadius,Check @ 6c81ab6a7aab -->
-`TerrainFilter` is a `PrefabAttribute` with four serialised fields: a `SpawnFilter` `Filter`,
-`CheckPlacementMap` (default `true`), `CheckTerrainBounds` (default `false`) and
-`CheckTopologyRadius` (default `0`). `Check(pos)` first fails when `CheckTerrainBounds` is set and
-`TerrainMeta.OutOfBounds(pos)`; the bounds test is skipped entirely when the flag is clear. It then
-passes iff the filter's own `GetFactor`, given `pos` and the placement-map and topology-radius
-settings, is strictly positive. Port: `worldgen/src/prefab/terrain_checks.rs`,
-`TerrainFilter::check` (bounds test in `out_of_bounds`).
+<!-- spec: Assembly-CSharp/TerrainFilter -->
+```csharp
+public class TerrainFilter : PrefabAttribute
+{
+    public SpawnFilter Filter;
+
+    public bool CheckPlacementMap = true;
+
+    public bool CheckTerrainBounds;
+
+    public float CheckTopologyRadius;
+
+    public bool Check(Vector3 pos)
+    {
+        if (CheckTerrainBounds && TerrainMeta.OutOfBounds(pos))
+        {
+            return false;
+        }
+        return Filter.GetFactor(pos, CheckPlacementMap, CheckTopologyRadius) > 0f;
+    }
+```
 
 - `worldPosition` is the attribute's `transform.position` **captured at prefab bake time**, i.e. the
   prefab-local offset in world units. It is scaled, then rotated — `rot * Scale(wp, scale)`, no
@@ -464,17 +635,35 @@ public static bool ApplyTerrainChecks(this Transform transform, TerrainCheck[] a
 }
 ```
 
-<!-- spec: Assembly-CSharp/TerrainCheck#Rotate,Extents,Check @ 4085eb5c2407 -->
-`TerrainCheck` is a `PrefabAttribute` with two serialised fields: `Rotate` (default `true`) and
-`Extents` (default `1`). `Check(pos)` samples `TerrainMeta.HeightMap.GetHeight(pos)` and forms a
-vertical band of `Extents` either side of `pos.y`. It fails when the band's lower edge is strictly
-above the terrain, then when its upper edge is strictly below it, and passes otherwise — terrain
-exactly on either edge passes.
+<!-- spec: Assembly-CSharp/TerrainCheck -->
+```csharp
+public class TerrainCheck : PrefabAttribute
+{
+    public bool Rotate = true;
 
-Both band edges are stored to `float` **locals** before they are compared — both narrow.
-`GetHeight` is already exact in the port. The two strict comparisons are the flip-sensitive pair: a
-monument sitting exactly `Extents` above the terrain is on the boundary. Port:
-`worldgen/src/prefab/terrain_checks.rs`, `TerrainCheck::check`.
+    public float Extents = 1f;
+
+    public bool Check(Vector3 pos)
+    {
+        float extents = Extents;
+        float height = TerrainMeta.HeightMap.GetHeight(pos);
+        float num = pos.y - extents;
+        float num2 = pos.y + extents;
+        if (num > height)
+        {
+            return false;
+        }
+        if (num2 < height)
+        {
+            return false;
+        }
+        return true;
+    }
+```
+
+`num`/`num2` are `float` **locals** — both narrow. `GetHeight` is already exact in the port.
+`num > height` and `num2 < height` are the flip-sensitive pair: a monument sitting exactly
+`Extents` above the terrain is on the boundary.
 
 ### 4c. `WaterCheckEx.ApplyWaterChecks`
 
@@ -511,22 +700,28 @@ public class WaterCheck : PrefabAttribute
 
 `GetWaterSurface` → `GetWaterInfo(pos, false, false).surfaceLevel`. With `volumes: false` and no
 `WaterSystem.Collision` during worldgen, everything in `GetWaterInfo` except `num` is dead and the
-result reduces to `GetWaterLevel(pos, false)`.
+result reduces to `GetWaterLevel(pos, false)`:
 
-<!-- spec: Assembly-CSharp/WaterLevel#GetWaterLevel @ 9462c50837d6 -->
-`WaterLevel.GetWaterLevel(pos, waves)`:
-
-1. `waves` is forced false when there is no `WaterSystem.Instance`. It is false at every worldgen
-   call site anyway, so both `OceanSimulation` terms (the simulation's max level added to the
-   threshold, its height at `pos` added to the ocean level) are dead here.
-2. The base level is `TerrainMeta.WaterMap.GetHeight(pos)`, or `TerrainMeta.Position.y` when there
-   is no water map.
-3. The ocean clause fires when the base level is strictly below `WaterSystem.OceanLevel` **and**
-   the topology cell at the normalised position carries any bit of mask `384` (a missing topology
-   map counts as carrying it). The result is then the larger of the base level and the ocean level.
-4. Otherwise the base level is returned unchanged.
-
-Port: `worldgen/src/terrain/waterlevel.rs`, `level` (water-map sample in `map_height`).
+<!-- spec: Assembly-CSharp/WaterLevel -->
+```csharp
+public static float GetWaterLevel(Vector3 pos, bool waves)
+{
+    waves = waves && WaterSystem.Instance != null;
+    float normX = TerrainMeta.NormalizeX(pos.x);
+    float normZ = TerrainMeta.NormalizeZ(pos.z);
+    float num = (TerrainMeta.WaterMap ? TerrainMeta.WaterMap.GetHeight(pos) : TerrainMeta.Position.y);
+    float num2 = WaterSystem.OceanLevel;
+    OceanSimulation oceanSimulation = (waves ? WaterSystem.Instance.GetOceanSimulation(pos) : null);
+    if (waves) { num2 += oceanSimulation.MaxLevel(); }
+    if (num < num2 && (!TerrainMeta.TopologyMap || TerrainMeta.TopologyMap.GetTopology(normX, normZ, 384)))
+    {
+        float num3 = WaterSystem.OceanLevel;
+        if (waves) { num3 += oceanSimulation.GetHeight(pos); }
+        return Mathf.Max(num, num3);
+    }
+    return num;
+}
+```
 
 `384` = `0x180` = topology bits 7|8 (Ocean|Oceanside in `TerrainTopology`). Needs the **water map**
 in the snapshot, which `TerrainWaterMap.GetHeight` samples with the same bilinear as the height map.
@@ -685,25 +880,32 @@ public int GetTopologyJob(float normX, float normZ, float radius)
 
 The remainder fills a `GetTopologyRadiusJob` and runs it through `IJobExtensions.RunByRef`.
 
-<!-- spec: Assembly-CSharp/TerrainTopologyMapJobUtil#GetTopologyRadius @ 9493fe115412 -->
-`TerrainTopologyMapJobUtil.GetTopologyRadius` takes the map, its `res`, the radius, and the six
-cell indices computed above, and returns an OR of topology cells:
-
-1. The limit is the radius squared, held as a float.
-2. It walks rows `z_min..=z_max` outer and columns `x_min..=x_max` inner, both ends inclusive.
-3. Per cell the squared cell offset from `(x_mid, z_mid)` is summed **in integers**, converted to
-   float once, and compared with the limit.
-4. The cell is ORed in unless that sum is strictly greater than the limit. The test is written as a
-   negated greater-than, so a NaN radius admits every cell.
-
-There is no early exit and no bounds check beyond the `Index` clamps already applied to the six
-arguments. Port: `worldgen/src/terrain/sample/topology.rs`, `topology_disc_walk` (the non-finite
-branch is the literal walk; the other is a row-span rewrite of the same predicate), reached through
-`get_topology_radius_norm`.
+<!-- spec: Assembly-CSharp/TerrainTopologyMapJobUtil -->
+```csharp
+internal static int GetTopologyRadius(NativeArray<int>.ReadOnly src, int res, float radius, int x_min, int x_mid, int x_max, int z_min, int z_mid, int z_max)
+{
+    int num = 0;
+    float num2 = radius * radius;
+    for (int i = z_min; i <= z_max; i++)
+    {
+        int num3 = i - z_mid;
+        int num4 = num3 * num3;
+        for (int j = x_min; j <= x_max; j++)
+        {
+            int num5 = j - x_mid;
+            if (!((float)(num5 * num5 + num4) > num2))
+            {
+                num |= src[i * res + j];
+            }
+        }
+    }
+    return num;
+}
+```
 
 The `Index` bounds are computed in **Mono** (widened), the disc test runs in **Burst** (f32). The
 bug PORT-SPEC already records — a squared distance in *cells* compared against a radius in *metres*
-— is visible here: the limit is in metres², the integer offset sum in cells². At side res 2048
+— is visible here: `num2 = radius * radius` in metres², `num5² + num4` in cells². At side res 2048
 the test is a no-op over its bounding box, so the result is the OR over the whole
 `[x_min,x_max]×[z_min,z_max]` rectangle.
 

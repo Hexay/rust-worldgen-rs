@@ -1,0 +1,13 @@
+{
+  "format": "mapx-overrides/1",
+  "stages": [
+    { "type": "PlaceMonuments", "where": { "Description": "Fishing Villages" }, "set": { "MinDistanceSameType": 100 } }
+  ],
+  "prefabs": [
+    { "path": "monument/fishing_village/fishing_village_b.prefab", "component": "PrefabParameters", "set": { "Count": 4 } },
+    { "path": "monument/fishing_village/fishing_village_b.prefab", "component": "TerrainFilter", "set": { "CheckTopologyRadius": 0.0 } }
+  ],
+  "statics": [
+    { "after": "TerrainMeta:Init", "type": "TerrainMeta", "set": { "BiomeAxisAngle": 292 } }
+  ]
+}

@@ -84,7 +84,7 @@ pub(crate) fn derived_boxes(ctx: &crate::stagekit::StageCtx) -> Result<Vec<(Stri
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let info = crate::stagekit::monument::rules::read(ctx.trace, ctx.inputs.rules_pin(),&names)?;
+    let info = crate::stagekit::monument::rules::read(ctx.trace, ctx.inputs, &names)?;
 
     let mut result = Vec::new();
     for spawn in ctx.spawns.iter().filter(|spawn| spawn.category == "Monument") {

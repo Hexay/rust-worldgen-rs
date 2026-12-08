@@ -47,7 +47,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
         },
     };
 
-    let decor = placer::Decor::load(ctx)?;
+    let Some(decor) = placer::Decor::load(ctx)? else { return Ok(crate::stagekit::unchanged(ctx)) };
     let scene = placer::scene(ctx)?;
     placer::require_scene(&decor.prefabs, scene.as_ref())?;
     decor.print_header(ctx, format_args!(

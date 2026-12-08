@@ -9,16 +9,31 @@
 
 use std::time::Duration;
 
-use worldgen::pipeline::{self, Driver, Failure, Generated, Outcome, Record, Walk};
+use worldgen::pipeline::{self, Boundary, Driver, Failure, Flow, Generated, Outcome, Record, Walk};
+use worldgen::postprocess::PostOps;
 
 use super::args::Args;
-use super::entry::fail;
 use super::env::FromEnv;
 
+mod progress;
+mod settings;
 mod snapshots;
 
+use progress::Progress;
+use settings::Settings;
+
 pub fn run(args: &Args) -> usize {
-    let inputs = pipeline::Inputs::from_env(args);
+    let progress = Progress::new(args.search.progress);
+    // Rejected settings fail here, not after the walk.
+    let settings = settings::load(args, progress);
+    if args.config.validate_only {
+        println!("generate: settings accepted");
+        progress.done(None);
+        return 0;
+    }
+    let mut inputs = inputs(args, progress);
+    inputs.config = settings.loaded.clone();
+    inputs.overrides = settings.overrides.clone();
     let opts = pipeline::Options {
         position_y: args.position_y,
         threads: args.threads,
@@ -31,7 +46,7 @@ pub fn run(args: &Args) -> usize {
     let preparing = std::time::Instant::now();
     let prepared = match pipeline::prepare(args.seed, args.size, &inputs) {
         Ok(prepared) => prepared,
-        Err(message) => fail(&message),
+        Err(message) => progress.fail(&message),
     };
     let prepare = preparing.elapsed();
 
@@ -41,10 +56,14 @@ pub fn run(args: &Args) -> usize {
     println!("  no capture is read: every stage runs from the previous stage's output\n");
 
     let walk = std::time::Instant::now();
-    let mut reporter = Reporter { args, timings: Vec::new(), divergence: None };
+    let mut reporter = Reporter { args, progress, timings: Vec::new(), divergence: None };
     let generated = prepared.run(&inputs, &opts, &mut reporter);
 
     summarise(&generated.outcomes);
+    // The game is silent here too; the probe's audit fails such a capture.
+    for i in inputs.overrides.unmatched_prefabs() {
+        println!("  overrides: prefabs[{i}] ({}) patched no record", inputs.overrides.prefabs[i].path);
+    }
     if args.profile {
         print_timings(&mut reporter.timings, walk.elapsed());
         println!("  prepare {:.2}s", prepare.as_secs_f64());
@@ -56,12 +75,54 @@ pub fn run(args: &Args) -> usize {
         println!("  first divergence: {first}");
     }
     carried(&generated.walk);
-    emit(args, generated, &opts)
+    emit(args, &inputs, generated, &opts, &settings, progress)
+}
+
+/// The class C ops (`--custom` or `--post`), applied to the finished world before it is encoded.
+/// The catalog comes from every rules trace the run knows of, plus `--names`.
+fn post(
+    args: &Args, inputs: &pipeline::Inputs, ops: &PostOps, world: &mut worldgen::formats::mapfile::proto::WorldData,
+) -> Result<Vec<String>, String> {
+    if ops.is_noop() {
+        return Ok(Vec::new());
+    }
+    let catalog = if ops.needs_catalog() {
+        let mut rules: Vec<&std::path::Path> = Vec::new();
+        for dir in [args.rules.as_deref(), inputs.rules.trace.as_deref(), inputs.rules.pin.as_deref(), inputs.schedule.as_deref()] {
+            if let Some(dir) = dir.filter(|d| !rules.contains(d)) {
+                rules.push(dir);
+            }
+        }
+        worldgen::postprocess::Catalog::load(&rules, args.post.names())?
+    } else {
+        worldgen::postprocess::Catalog::default()
+    };
+    let applied = worldgen::postprocess::apply(world, ops, &catalog)?;
+    for line in &applied {
+        println!("  post: {line}");
+    }
+    Ok(applied)
+}
+
+/// The environment's inputs; without `--schedule`, the build's artefacts and bakes fill the rest —
+/// and a missing one stops the run here, before any stage, rather than as a NEEDS row.
+fn inputs(args: &Args, progress: Progress) -> pipeline::Inputs {
+    let mut inputs = pipeline::Inputs::from_env(args);
+    if args.schedule.is_some() {
+        return inputs;
+    }
+    let (build, checks) = super::artefacts::fill(&mut inputs);
+    if build.is_none() || checks.iter().any(|c| c.missing()) {
+        super::doctor::print(&checks);
+        progress.fail("\ngenerate: no --schedule trace, and this build's artefacts are incomplete — `worldgen doctor`");
+    }
+    inputs
 }
 
 /// Prints each row as the walk settles it, and holds what the summary needs afterwards.
 struct Reporter<'a> {
     args: &'a Args,
+    progress: Progress,
     timings: Vec<(String, Duration)>,
     // Reported once and then the walk continues: stopping at the first divergence truncates the
     // emitted map, and the schedule ends in a second topology tier.
@@ -69,6 +130,11 @@ struct Reporter<'a> {
 }
 
 impl Driver for Reporter<'_> {
+    fn boundary(&mut self, at: &Boundary) -> Flow {
+        self.progress.stage(at);
+        Flow::Continue
+    }
+
     /// Only a refusal is ever reclassified, and only against the capture — a stage that RAN is
     /// scored on what it produced, and one the registry does not know stays `not ported`.
     fn failed(&mut self, record: &Record, failure: Failure, _walk: &mut Walk) -> Outcome {
@@ -148,21 +214,34 @@ fn summarise(outcomes: &[Outcome]) {
 }
 
 /// Write the `.map`, or say precisely why the bytes would be a lie.
-fn emit(args: &Args, generated: Generated, opts: &pipeline::Options) -> usize {
+fn emit(
+    args: &Args, inputs: &pipeline::Inputs, generated: Generated, opts: &pipeline::Options,
+    settings: &Settings, progress: Progress,
+) -> usize {
     let Some(out) = &args.out else {
         // With nothing to write, a blocked stage is the only failure there is to report.
         let blocked = generated.outcomes.iter().filter(|o| matches!(o, Outcome::Failed(_))).count();
+        progress.done(None);
         return if args.partial { 0 } else { blocked };
     };
     let assembling = std::time::Instant::now();
-    let (map, gaps) = match generated.into_map(opts) {
+    let (mut map, gaps) = match generated.into_map(opts) {
         Ok(emitted) => emitted,
         Err(gaps) => {
-            eprintln!("\n  emit: refusing to write {}", out.display());
+            worldgen::say_err!("\n  emit: refusing to write {}", out.display());
             for reason in &gaps {
-                eprintln!("    {reason}");
+                worldgen::say_err!("    {reason}");
             }
-            eprintln!("    pass --partial to write it anyway, knowing the above");
+            worldgen::say_err!("    pass --partial to write it anyway, knowing the above");
+            progress.error(&format!("refusing to write {}: {}", out.display(), gaps.join("; ")));
+            return 1;
+        }
+    };
+    let applied = match post(args, inputs, &settings.post, &mut map.world) {
+        Ok(applied) => applied,
+        Err(e) => {
+            worldgen::say_err!("\n  post: {e}");
+            progress.error(&format!("post: {e}"));
             return 1;
         }
     };
@@ -171,7 +250,9 @@ fn emit(args: &Args, generated: Generated, opts: &pipeline::Options) -> usize {
     let bytes = worldgen::formats::mapfile::write(&map, worldgen::runtime::par::Par::new(args.threads));
     let encode = encoding.elapsed();
     let storing = std::time::Instant::now();
-    let stored = std::fs::write(out, &bytes);
+    let stored = std::fs::write(out, &bytes)
+        .map_err(|e| format!("{}: {e}", out.display()))
+        .and_then(|()| settings.write_beside(out, &applied));
     if args.profile {
         println!(
             "\n  emit time: assemble {:.2}s, encode {:.2}s, write {:.2}s",
@@ -179,16 +260,19 @@ fn emit(args: &Args, generated: Generated, opts: &pipeline::Options) -> usize {
         );
     }
     match stored {
-        Ok(()) => {
+        Ok(beside) => {
             println!("\n  emit: {} — {} bytes, {} prefabs, {} paths",
                 out.display(), bytes.len(), map.world.prefabs.len(), map.world.paths.len());
+            println!("  settings: {}", beside.display());
             for reason in &gaps {
                 println!("    INCOMPLETE: {reason}");
             }
+            progress.done(Some(out));
             0
         }
         Err(error) => {
-            eprintln!("\n  emit: {}: {error}", out.display());
+            worldgen::say_err!("\n  emit: {error}");
+            progress.error(&error);
             1
         }
     }

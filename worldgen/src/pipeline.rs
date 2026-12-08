@@ -4,6 +4,7 @@
 //! with its own [`Driver`]; the scoring lives with it in the CLI, the walk and the emission here.
 //! Everything else a run reads is an explicit value — [`Inputs`], and `Options::{switches, debug}`.
 
+pub mod boundary;
 pub mod emit;
 pub(crate) mod genesis;
 mod prefetch;
@@ -17,6 +18,7 @@ use crate::runtime::profile;
 use crate::terrain::Terrain;
 
 pub use crate::runtime::inputs::{Bakes, Debug, Inputs, Rules, Switches};
+pub use boundary::{Boundary, Flow};
 pub use schedule::Record;
 pub use walk::{Driver, Failure, Quiet, Setup, Source, Walk};
 
@@ -108,12 +110,28 @@ pub fn prepare(seed: u32, size: u32, inputs: &Inputs) -> Result<Prepared, String
     let schedule = inputs.schedule.clone().ok_or(
         "generate needs --schedule TRACE — the stage sequence for this size. See WORKER-PLAN §2a",
     )?;
-    let records = schedule::stage_records(&schedule)?;
+    let mut records = schedule::stage_records(&schedule)?;
+    override_stages(&inputs.overrides, &mut records)?;
     // The first record's seed IS the world seed — `seedIn` at index 0 is `worldSeed + 0` — so the
     // offsets come out of the schedule without needing its `world.json`.
     let base = records.first().map(|record| record.seed).ok_or("the schedule has no stage records")?;
     let work = genesis::work_dir(seed, size, &schedule, inputs.rules.trace.as_deref())?;
     Ok(Prepared { seed, size, schedule, records, work, base })
+}
+
+/// The schedule's fields as the probe's `StagePrefix` leaves them. A rule matching no stage is an
+/// error: in the game it is silent, and only the capture audit would catch it.
+fn override_stages(overrides: &crate::runtime::overrides::Overrides, records: &mut [Record]) -> Result<(), String> {
+    let mut hit = vec![false; overrides.stages.len()];
+    for record in records.iter_mut() {
+        for i in overrides.apply_stage(&record.class, &mut record.fields)? {
+            hit[i] = true;
+        }
+    }
+    match hit.iter().position(|h| !h) {
+        Some(i) => Err(format!("overrides: stages[{i}] ({}) matches no stage in the schedule", overrides.stages[i].kind)),
+        None => Ok(()),
+    }
 }
 
 impl Prepared {

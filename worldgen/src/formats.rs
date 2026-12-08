@@ -9,3 +9,4 @@ pub(crate) mod placementmatrix;
 pub(crate) mod runstate;
 pub mod snapshots;
 pub(crate) mod spawns;
+pub mod worldconfig;

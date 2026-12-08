@@ -1,30 +1,34 @@
 # Monthly server diff
 
 What changed in the game's worldgen code since last month, and which of our specs stopped being true.
-Complements `task verify:all`: the traces prove the port still matches *our six captures*, this proves
-nothing moved in code paths those captures never touch.
+Complements `task verify:all`: the traces prove the port still matches *our captures* (rows in
+`scripts/verify/verify-all.sh`), this proves nothing moved in code paths those captures never touch.
+Which build is targeted: [TARGET-BUILD](../status/TARGET-BUILD.md).
 
 ## Commands
 
 ```
 task decomp:snapshot -- -Label build-291     # refresh snapshots/ from the installed server
-task decomp:diff                             # what changed vs the accepted baseline
-task decomp:rot                              # are the bodies our specs quote or pin still unchanged?
-task decomp:accept                           # make the current snapshot the baseline
+task decomp:diff                             # what changed vs the last committed snapshot
+task decomp:rot                              # are the bodies quoted in our specs still verbatim?
 task decomp:tag                              # propose spec tags for untagged fences (-Apply to insert)
-task decomp:hash -- '<Assembly>/<Type>#M'    # print the hash tag that pins a member described in prose
 task decomp:regime -- <Type>.<Method>        # Burst or Mono at every call site
+task decomp:gate -- <Type> ...               # installed build vs snapshot per class; no args = per custom setting
 ```
+
+`decomp:gate` trusts or blocks custom-settings captures taken on a build other than the snapshot's —
+see docs/guides/CUSTOM-CAPTURES.md. It shares `regime`'s `.decomp-cache/`.
 
 `decomp:regime` serves porting rather than the monthly diff: it reports which compiler owns each call
 site of a method, so you know which of the two transcriptions applies before writing any float maths
 (docs/guides/PORTING-A-STAGE.md). It builds a gitignored full decompile under `.decomp-cache/<hash>/` on first
-use because bodies outside the snapshot closure are needed for a caller search. **It searches call
+use because bodies outside the committed closure are needed for a caller search. **It searches call
 sites only** — a Burst job that re-implements the logic rather than calling it is invisible to that,
 so the jobs a type dispatches are listed alongside.
 
-`RUST_MANAGED_DIR` selects the build; the Taskfile derives it from `RUST_SERVER_DIR` (default: the staging
-install the port targets). Point it at another install to diff that build:
+`RUST_MANAGED_DIR` selects the build; the Taskfile derives it from `RUST_SERVER_DIR` (default: the
+target build's install, see [TARGET-BUILD](../status/TARGET-BUILD.md)). Point it at another install
+to diff that build:
 
 ```
 RUST_MANAGED_DIR=<install>/RustDedicated_Data/Managed task decomp:snapshot -- -Label <label>
@@ -35,15 +39,18 @@ RUST_MANAGED_DIR=<install>/RustDedicated_Data/Managed task decomp:snapshot -- -L
 0. **Confirm the install actually updated.** `steamcmd` exits **0** when a depot download fails and
    prints `Error! App '258550' state is 0x6` mid-output, so a snapshot of a stale install looks like
    "nothing changed this month". Ground truth is `"buildid"` in
-   `<steamapps>/appmanifest_258550.acf` — `BUILD.txt` records it for exactly this reason. It should
-   equal `TargetBuildID`, with `StateFlags` `4` and not `6`. If it does not, see "Update refuses to
-   start" below.
+   `<steamapps>/appmanifest_258550.acf` (`task doctor` reports it) — `BUILD.txt` records it for
+   exactly this reason. It should equal `TargetBuildID`, with `StateFlags` `4` and not `6`. If it
+   does not, see "Update refuses to start" below.
 1. `task decomp:snapshot` — rewrites `snapshots/` from the current install (~30 s).
 2. `task decomp:diff` — index changes first (new/removed/re-signatured members across the whole
    assemblies), then body diffs inside the worldgen closure.
 3. `task decomp:rot` — names the spec docs that no longer describe the build. Exit 1 if any are stale.
-4. Re-read what it named, fix the specs, then `task decomp:accept`.
-5. Only now decide which traces are worth re-capturing (`task lockstep`).
+4. Re-read what it named, fix the specs, then commit `snapshots/` **on its own commit**.
+5. `task decomp:gate` if any custom-settings capture is in use.
+6. Only now decide which traces are worth re-capturing — [PROBE-RUNBOOK](PROBE-RUNBOOK.md) — and
+   check the native DLLs ([NATIVE-READING](../spec/NATIVE-READING.md) "Is the native code
+   unchanged?").
 
 Steps 1–3 need no capture and no game run, which is the point: they run on day 0 of an update and tell
 you where to spend the expensive part of the month.
@@ -61,25 +68,16 @@ what makes an absence mean something.
 
 Worked example, build 25129933: `TerrainFootprint` was added to all five decor/cliff placers, and
 **0 of 371 prefabs carry the attribute**, so both entry points no-op and the port needed no change.
-Evidence in `traces/1000-12345-footprint`; the two switches that would turn it live are
+Evidence was `traces/1000-12345-footprint` (deleted with the old corpus); the two switches that would turn it live are
 `rejectAboveGap > 0` (changes which prefabs spawn) and a `ring` of >= 2 points with `opacity > 0`
 (changes the height map).
 
-## The snapshot is local
+## Branch policy
 
-Decompiled game code is Facepunch's, so neither directory is committed; both are gitignored and
-exist only on a machine with a server install.
-
-| directory | written by | holds |
-|---|---|---|
-| `snapshots/` | `decomp:snapshot` | the build currently installed |
-| `snapshots-baseline/` | `decomp:accept` | the build last read and accepted — what `decomp:diff` compares against |
-
-On a fresh clone, run `decomp:snapshot` then `decomp:accept` to establish both. The baseline is not
-recoverable from the current install once the game updates: regenerate it from an archived
-`Managed` directory (`RUST_MANAGED_DIR=<old install>/RustDedicated_Data/Managed`), which is one more
-reason to archive each build as described under "Update refuses to start". A git worktree has its
-own copy of both directories, so run `decomp:*` from one checkout.
+`snapshots/` lives on **`main` only** — it is ~7 MB a run, and a lane that regenerates it produces a
+diff against its own branch point rather than against last month, which is noise in both directions.
+Run `decomp:*` from `main` (or a worktree of it) and read the result from wherever you are working.
+Never regenerate the snapshot to resolve a merge conflict in it: take `main`'s copy.
 
 ## What it covers
 
@@ -87,7 +85,7 @@ own copy of both directories, so run `decomp:*` from one checkout.
 |---|---|---|
 | `snapshots/src/` | full bodies, transitive closure of the stage roots (count in `BUILD.txt`) | any change to code the port models |
 | `snapshots/index/` | one line per declaration, **all three assemblies** | a new stage class, a removed type, a changed signature — including outside the closure |
-| `decomp:rot` | bodies quoted or hash-pinned in `specDocs`, incl. every `worldgen/src/**/*.rs` | our documentation drifting from the build |
+| `decomp:rot` | bodies quoted in `specDocs`, incl. every `worldgen/src/**/*.rs` | our documentation drifting from the build |
 
 Roots are the stage classes parsed out of `docs/spec/STAGE-GRAPH.md` plus `extraRoots` in
 `scripts/decomp/config.json`, so the scope tracks the stage table instead of drifting from it. A root
@@ -127,8 +125,14 @@ body is a gap; anything declared in the index but never seen running is scope.
 
 - **The ilspycmd pin is enforced, not documented.** A decompiler upgrade rewrites every body and
   manufactures a whole-assembly fake diff, so `snapshot.ps1` refuses to run on any version other than
-  `config.json`'s `ilspycmdVersion` (9.0.0.7889 — see docs/history/docs.md for why that exact build). `-AllowVersionDrift`
-  overrides; if you use it, expect one enormous diff and record the version change in the commit.
+  `config.json`'s `ilspycmdVersion`. `-AllowVersionDrift` overrides; if you use it, expect one
+  enormous diff and record the version change in the commit.
+- **Why 9.0.0.7889.** It targets net8.0 and runs on the 8.0/9.0 runtimes. 8.2.0 wants a .NET 6/7
+  runtime, and `dotnet tool update -g ilspycmd` does not fix it: 10.1.1.8388 is a malformed package
+  ("Settings file 'DotnetToolSettings.xml' was not found"). Install with
+  `dotnet tool install -g ilspycmd --version 9.0.0.7889`.
+- **`snapshots/.gitattributes` pins eol to LF.** Without it autocrlf rewrites the tree on checkout and
+  every snapshot diffs whole-file against itself.
 - **Determinism is the self-check.** Two runs against the same build must produce zero diff. If an
   unchanged build produces a diff, the tool is wrong, not the game.
 - **Burst trampolines renumber every build.** `$BurstDirectCall` classes and their `$PostfixBurstDelegate`
@@ -136,7 +140,7 @@ body is a gap; anything declared in the index but never seen running is scope.
   up as one type added and one removed with an identical signature. `Get-RenumberInsensitive` does not
   collapse them — it only folds digits at the *end* of an identifier. Expect ~30 of these per update
   and read past them; a real change shows up in `-- members --` or in the body diff.
-- The index is ~5 MB per snapshot.
+- The index is ~5 MB per snapshot. It compresses well and only the delta is stored per month.
 
 ## Update refuses to start
 
@@ -172,27 +176,13 @@ everything decompilation and docs/spec/NATIVE-READING.md need. Build 24253458 is
 
 ## Spec tags
 
-`decomp:rot` only checks what carries a tag — a fenced block with one on the preceding line:
+`decomp:rot` only checks fenced blocks that carry a tag on the preceding line:
 
 ```
 <!-- spec: Assembly-CSharp/PlaceMonuments#Process -->
 ```
 
-`<Assembly>/<Type>` is required and `#Member` is documentation only. That form checks a short
-verbatim excerpt. A body too large to quote is described in prose instead and pinned by hash:
-
-```
-<!-- spec: Assembly-CSharp/PlaceMonuments#GetDistanceInfo,DistanceInfo @ 4f9675276bdc -->
-```
-
-No fence follows a hash tag. `#Member` is a comma-separated list of methods, nested types or
-fields in that type's file, overloads included, and the hash covers exactly their declarations and
-bodies, modulo whitespace. `decomp:rot` reports **STALE** when a listed member's body changed or the
-member is gone. `task decomp:hash -- '<Assembly>/<Type>#Member'` prints the tag for the local
-snapshot; add `-Show` to see the source it hashed. Re-stamp only after re-reading the member and
-the port that transcribes it.
-
-Untagged fences are ignored,
+`<Assembly>/<Type>` is required and `#Member` is documentation only. Untagged fences are ignored,
 which is how hand-written sketches and deliberately-superseded quotes opt out — `decomp:tag` proposes
 tags but never tags what it cannot locate, and blocks it flags `ALREADY STALE` were matched loosely
 and should be read before trusting.

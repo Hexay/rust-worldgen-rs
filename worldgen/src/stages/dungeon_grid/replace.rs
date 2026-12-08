@@ -5,20 +5,76 @@
 //! folder, chosen from every candidate that clears the gates and is at least 200 m from a rail, in
 //! ascending rounded distance, with a 1500 m exclusion around each pick.
 //!
-//! <!-- spec: Assembly-CSharp/GenerateDungeonGrid#Process @ ad75c50b4e0c -->
+//! <!-- spec: Assembly-CSharp/GenerateDungeonGrid#Process -->
+//! ```csharp
+//! if (TerrainMeta.Path.Rails.Count > 0)
+//! {
+//! 	List<PrefabReplacement> list7 = new List<PrefabReplacement>();
+//! 	for (int num18 = 0; num18 < grid.CellCount; num18++)
+//! 	{
+//! 		for (int num19 = 0; num19 < grid.CellCount; num19++)
+//! 		{
+//! 			Prefab<DungeonGridCell> prefab17 = grid[num18, num19];
+//! 			if (prefab17 == null || !prefab17.Component.Replaceable)
+//! 			{
+//! 				continue;
+//! 			}
+//! 			Vector2i vector2i2 = new Vector2i(num18, num19);
+//! 			Vector3 vector17 = grid.GridToWorldCoords(vector2i2) + zero2;
+//! 			Prefab<DungeonGridCell>[] array6 = array3;
+//! 			foreach (Prefab<DungeonGridCell> prefab18 in array6)
+//! 			{
+//! 				if (prefab17.Component.North != prefab18.Component.North || prefab17.Component.South != prefab18.Component.South || prefab17.Component.West != prefab18.Component.West || prefab17.Component.East != prefab18.Component.East || !IsValidPrefabPlacement(prefab18, vector17, Quaternion.identity, Vector3.one, EnvironmentType.Underground) || !prefab18.ApplyTerrainChecks(vector17, Quaternion.identity, Vector3.one) || !prefab18.ApplyTerrainFilters(vector17, Quaternion.identity, Vector3.one))
+//! 				{
+//! 					continue;
+//! 				}
+//! 				MonumentInfo componentInChildren6 = prefab18.Object.GetComponentInChildren<MonumentInfo>();
+//! 				Vector3 vector18 = vector17;
+//! 				if ((bool)componentInChildren6)
+//! 				{
+//! 					vector18 += componentInChildren6.transform.position;
+//! 				}
+//! 				if (!(vector18.y < 1f))
+//! 				{
+//! 					float distanceToAboveGroundRail = GetDistanceToAboveGroundRail(vector18);
+//! 					if (!(distanceToAboveGroundRail < 200f))
+//! 					{
+//! 						PrefabReplacement item = default(PrefabReplacement);
+//! 						item.gridPosition = vector2i2;
+//! 						item.worldPosition = vector18;
+//! 						item.distance = Mathf.RoundToInt(distanceToAboveGroundRail);
+//! 						item.prefab = prefab18;
+//! 						list7.Add(item);
+//! 					}
+//! 				}
+//! 			}
+//! 		}
+//! 	}
+//! 	list7.Shuffle(ref seed);
+//! 	list7.Sort((PrefabReplacement a, PrefabReplacement b) => a.distance.CompareTo(b.distance));
+//! 	int num20 = 2;
+//! 	while (num20 > 0 && list7.Count > 0)
+//! 	{
+//! 		PrefabReplacement replacement2 = list7[0];
+//! 		if (RampCrossesBlocker(replacement2))
+//! 		{
+//! 			list7.RemoveAt(0);
+//! 			continue;
+//! 		}
+//! 		num20--;
+//! 		grid[replacement2.gridPosition.x, replacement2.gridPosition.y] = replacement2.prefab;
+//! 		list7.RemoveAll((PrefabReplacement a) => (a.worldPosition - replacement2.worldPosition).magnitude < 1500f);
+//! 	}
+//! }
+//! ```
 //!
-//! This is the `Rails.Count > 0` block near the end of `GenerateDungeonGrid.Process`. It walks the
-//! grid first index outermost and, for each cell flagged `Replaceable`, tries every upwards prefab whose four
-//! link flags equal the cell's. A candidate must pass the underground placement test, then the
-//! terrain checks, then the terrain filters, all at identity rotation and unit scale. Its world
-//! position is the cell centre plus the prefab's `MonumentInfo` offset when it has one; that
-//! position must be at least 1 m up and is what the rail distance and the exclusion radius measure.
-//! The list is shuffled, then sorted by rounded distance, and the head is taken at most twice.
+//! A pick whose ramp crosses a blocker cell (27148878+) is dropped without spending the budget —
+//! see [`super::blockers::Blockers::ramp_crosses`].
 //!
 //! Three places where the obvious spelling is a different algorithm:
 //!
 //! 1. **`Sort` is unstable and that is load-bearing.** `distance` is a rounded integer, so ties are
-//!    common, and the `Shuffle` just before it exists only because the sort does not preserve
+//!    common, and the `Shuffle` on the line above exists only because the sort does not preserve
 //!    input order. [`crate::math::introsort`] transcribes .NET's; `sort_by` would undo the shuffle.
 //! 2. **`Distance2D` narrows before the root** (build 25675327; it was `Vector3.Distance`). The
 //!    two differ by an ulp on ordinary inputs, and this value is rounded to an integer that the
@@ -29,6 +85,9 @@
 //!
 //! The 200 m and 1500 m tests are both written as negated `<`, which is how a NaN distance would
 //! reach the list. Kept literally rather than flipped to `>=`.
+
+// The quoted body is checked verbatim against ILSpy's output (`decomp:specrot`), tabs included.
+#![allow(clippy::tabs_in_doc_comments)]
 
 use crate::prefab::terrain_checks::{self};
 use crate::math::introsort;
@@ -65,6 +124,7 @@ pub(crate) fn replace_for_rails(
     scene: &Scene,
     link_transition: f32,
     seed: &mut u32,
+    ramp_crosses_blocker: impl Fn(&Replacement) -> bool,
 ) -> Result<Vec<Replacement>, String> {
     let mut list = candidates(lattice, upwards, rails, offset, sampler, scene, link_transition)?;
 
@@ -74,8 +134,12 @@ pub(crate) fn replace_for_rails(
     let mut made = Vec::new();
     let mut budget = 2;
     while budget > 0 && !list.is_empty() {
-        budget -= 1;
         let chosen = list[0];
+        if ramp_crosses_blocker(&chosen) {
+            list.remove(0);
+            continue;
+        }
+        budget -= 1;
         lattice.set_cell(chosen.grid.0, chosen.grid.1, chosen.prefab);
         made.push(chosen);
         list.retain(|a| !((a.world_position - chosen.world_position).magnitude() < 1500.0));

@@ -86,19 +86,19 @@ pub(crate) fn spawn_prefab(
     terrainmodifier::apply_all(&mut maps, modifiers, pos, rot, scale);
 }
 
-/// The `TerrainFootprint` each prefab carries, aligned with `prefabs`. Refuses without
+/// The `TerrainFootprint` each named prefab carries, in order. Refuses without
 /// `MAPX_FOOTPRINTS` rather than guessing.
-pub(crate) fn footprints(
+pub(crate) fn footprints<'a>(
     ctx: &crate::stagekit::StageCtx,
-    prefabs: &[Prefab],
+    names: impl Iterator<Item = &'a str>,
 ) -> Result<Vec<Option<crate::prefab::terrainfootprint::Footprint>>, String> {
     let library = crate::prefab::terrainfootprint::bake::load(ctx.inputs.bakes.footprints.as_deref())?;
     let found: Vec<Option<crate::prefab::terrainfootprint::Footprint>> =
-        prefabs.iter().map(|p| library.find(&p.name).cloned()).collect();
+        names.map(|name| library.find(name).cloned()).collect();
     let carried = found.iter().filter(|f| f.is_some()).count();
     crate::say!(
         "  footprints: {carried} of {} prefabs carry one (library holds {} across {} prefabs)",
-        prefabs.len(),
+        found.len(),
         library.total(),
         library.prefabs(),
     );

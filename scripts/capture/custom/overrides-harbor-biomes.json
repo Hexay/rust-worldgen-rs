@@ -1,0 +1,6 @@
+{
+  "format": "mapx-overrides/1",
+  "prefabs": [
+    { "path": "monument/harbor/harbor_2.prefab", "component": "TerrainFilter", "set": { "Filter.BiomeType": 8 } }
+  ]
+}

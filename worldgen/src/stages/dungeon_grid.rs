@@ -61,6 +61,7 @@ use crate::unity::Vec3;
 use crate::stagekit::dungeon::{grid_dump, runfile};
 use crate::stagekit::{StageCtx, StageOut};
 
+pub(crate) mod blockers;
 pub(crate) mod cells;
 pub(crate) mod geometry;
 mod inputs;
@@ -93,7 +94,15 @@ use inputs::{load_textures, scene_at_stage};
 
 pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let settings = inputs::settings(ctx);
+    if settings.connection_type == "Tunnel" && !ctx.inputs.config.below_ground_rails {
+        return Ok(crate::stagekit::unchanged(ctx));
+    }
     let (prefabs, record) = inputs::load_rules_and_run(ctx)?;
+    // Every phase iterates what the entrances seeded, so the game spawns nothing and draws nothing.
+    if record.entrances.is_empty() {
+        crate::say!("  no tunnel entrance in this world — nothing to spawn");
+        return Ok(crate::stagekit::unchanged(ctx));
+    }
     let mut folders = inputs::load_folders_and_sort_links(&prefabs, &record)?;
 
     // `TerrainMeta.Path.Rails` as phase 7 will see it: the boundary's own paths, which at this

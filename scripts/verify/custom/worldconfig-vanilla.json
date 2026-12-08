@@ -1,0 +1,20 @@
+{
+  "PercentageTier0": 0.3,
+  "PercentageTier1": 0.3,
+  "PercentageTier2": 0.4,
+  "PercentageBiomeArid": 0.4,
+  "PercentageBiomeTemperate": 0.15,
+  "PercentageBiomeTundra": 0.15,
+  "PercentageBiomeArctic": 0.3,
+  "PercentageBiomeJungle": 0.5,
+  "MainRoads": true,
+  "SideRoads": true,
+  "Trails": true,
+  "Rivers": true,
+  "Powerlines": true,
+  "AboveGroundRails": true,
+  "BelowGroundRails": true,
+  "UnderwaterLabs": true,
+  "PrefabBlacklist": [],
+  "PrefabWhitelist": []
+}

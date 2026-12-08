@@ -24,7 +24,9 @@ namespace MapExplorer.WorldProbe
     ///
     /// Some monuments never pass through a ResourceFolder at all — the train tunnel entrances are
     /// GameObjectRefs inside a DungeonGridInfo asset, spawned by GenerateDungeonGrid — so a second
-    /// pass sweeps TerrainMeta.Path.Monuments for anything the folder walk did not reach.
+    /// pass sweeps TerrainMeta.Path.Monuments for anything the folder walk did not reach. Only the
+    /// entrances a world spawns are swept: a rules capture needs a seed that spawns every one
+    /// (on 27148878 only 6000/1337 of the mapcheck worlds spawns both train_tunnel_double_entrance variants).
     ///
     /// MAPX_MONUMENT_DUMP=1 enables it; output is monuments.json.
     /// </summary>
@@ -330,6 +332,9 @@ namespace MapExplorer.WorldProbe
                     { "position", V(go.transform.position) },
                     { "rotation", Q(go.transform.rotation) },
                     { "localScale", V(go.transform.localScale) },
+                    // The placed instance's fields, which is what PlaceMonumentsRoadside.GetDistanceInfo
+                    // reads off Path.Monuments (HasDungeonLink/WantsDungeonLink, set at PreProcess).
+                    { "monumentInfo", FieldWalker.Deep(monument, RuleDepth) },
                     { "pathConnects", Connects(asset != null ? asset : go) },
                     { "pathConnectsFrom", asset != null ? "asset" : "instance" },
                 });

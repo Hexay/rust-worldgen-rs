@@ -39,7 +39,8 @@ use crate::formats::json::Value;
 use crate::unity::matrix::Matrix4x4;
 use crate::unity::quat::Quat;
 use crate::stagekit::dungeon::grid_dump::{GridLink, Volume};
-use crate::stagekit::dungeon::runfile::{Entrance, Run};
+use crate::stagekit::dungeon::runfile::{Blocker, Entrance, Run};
+use crate::unity::gjk::Bounds;
 use crate::stagekit::StageCtx;
 use crate::unity::Vec3;
 
@@ -68,6 +69,8 @@ pub(crate) struct Connect {
     /// Index into [`Library::monuments`] for this prefab — the child `MonumentInfo` whose subtree
     /// holds this connect.
     pub(crate) monument: Option<usize>,
+    /// The per-level transforms `local` flattens, as on [`Anchor::chain`]. Empty for an older bake.
+    pub(crate) chain: Vec<crate::formats::bake::height_maps::Level>,
 }
 
 /// A `MonumentInfo` below a prefab's root, which registers in `TerrainMeta.Path.Monuments` on its
@@ -88,11 +91,21 @@ pub(crate) struct Parts {
     pub(crate) link: Option<GridLink>,
 }
 
+/// A `DungeonGridBlocker` in a prefab: its serialized `bounds` and the levels below the root.
+pub(crate) struct BakedBlocker {
+    pub(crate) center: Vec3,
+    pub(crate) size: Vec3,
+    pub(crate) chain: Vec<crate::formats::bake::height_maps::Level>,
+}
+
 pub(crate) struct Library {
     parts: HashMap<String, Parts>,
     anchors: HashMap<String, Vec<Anchor>>,
     connects: HashMap<String, Vec<Connect>>,
     monuments: HashMap<String, Vec<ChildMonument>>,
+    blockers: HashMap<String, Vec<BakedBlocker>>,
+    /// Whether the bake carries the `blockers` key at all; an older one cannot say "none".
+    has_blockers: bool,
 }
 
 impl Library {
@@ -111,6 +124,37 @@ impl Library {
     pub(crate) fn connects(&self, prefab: &str) -> &[Connect] {
         self.connects.get(prefab).map(Vec::as_slice).unwrap_or(&[])
     }
+
+    /// Whether the bake walked this prefab at all — `anchors` returns `&[]` for both "walked, none"
+    /// and "never seen", and only the first is evidence of no entrance.
+    pub(crate) fn covers(&self, prefab: &str) -> bool {
+        self.anchors.contains_key(prefab)
+    }
+}
+
+/// Errors naming every placed Monument whose prefab the connects bake never walked (or whose id no
+/// asset rule resolves): for those, "no entrance" is an unknown rather than an answer.
+pub(crate) fn require_baked_monuments(ctx: &StageCtx, library: &Library) -> Result<(), String> {
+    let rules = ctx.asset_rules()?;
+    let unbaked: Vec<String> = ctx
+        .spawns
+        .iter()
+        .filter(|s| s.category == "Monument")
+        .filter_map(|s| match rules.by_id(s.id) {
+            Some(prefab) if library.covers(&prefab.name) => None,
+            Some(prefab) => Some(prefab.name.clone()),
+            None => Some(format!("prefab id {} (no asset rule)", s.id)),
+        })
+        .collect();
+    if unbaked.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "no entrance was derived, but {} placed Monument prefab(s) are not in the connects bake, so \
+         whether they carry one is unknown: {} — rebuild it with tools/prefabbake --write-connects",
+        unbaked.len(),
+        unbaked.join(", ")
+    ))
 }
 
 /// `TerrainMeta.Path.DungeonGridEntrances` rebuilt from this run's own spawns.
@@ -118,8 +162,7 @@ impl Library {
 /// One [`Entrance`] per `DungeonGridInfo` in a placed prefab, in spawn order then anchor order. A
 /// prefab carrying no anchor contributes none, which is how every monument that is not a tunnel
 /// entrance falls out without being special-cased.
-pub(crate) fn entrances_from_spawns(ctx: &StageCtx) -> Result<Vec<Entrance>, String> {
-    let library = open(&ctx.inputs.bakes)?;
+pub(crate) fn entrances_from_spawns(ctx: &StageCtx, library: &Library) -> Result<Vec<Entrance>, String> {
     let rules = ctx.asset_rules()?;
     let mut out = Vec::new();
 
@@ -153,7 +196,7 @@ pub(crate) fn entrances_from_spawns(ctx: &StageCtx) -> Result<Vec<Entrance>, Str
         for (index, anchor) in anchors.iter().enumerate() {
             // The game reads `entrance.transform.position/.rotation`: Unity's per-level walk from the
             // stored root, not a flattened matrix decomposed (which is not bit-exact; see
-            // research/2026-10-01-bitexact/dungeon-105.md). A chainless bake keeps the matrix route.
+            // research/archive/2026-10-01-bitexact/dungeon-105.md). A chainless bake keeps the matrix route.
             let (position, rotation) = if anchor.chain.is_empty() {
                 let (position, rotation, _) =
                     crate::unity::matrix::decompose(&crate::unity::matrix::multiply(&placement, &anchor.local));
@@ -206,20 +249,12 @@ pub(crate) fn derive_run(ctx: &StageCtx) -> Result<Run, String> {
                          be resolved and the stage would run on an empty folder")
             })
     };
-    let entrances = entrances_from_spawns(ctx)?;
-    // Refused rather than run empty. The stage spawns prefabs and writes no layer of its own, so an
-    // empty entrance list produces a run that touches nothing and then agrees with every layer —
-    // `runfile`'s header calls that a worthless pass, and here it would be indistinguishable from
-    // the bake simply not covering the monument that was placed. The counts are in the message
-    // because they separate those two cases on sight.
+    let library = open(&ctx.inputs.bakes)?;
+    let entrances = entrances_from_spawns(ctx, &library)?;
+    // An empty list is a real world (size 1000 often places no Main Monument): the game's foreach
+    // over `DungeonGridEntrances` then spawns nothing. Only a bake gap makes it unknowable.
     if entrances.is_empty() {
-        let monuments = ctx.spawns.iter().filter(|s| s.category == "Monument").count();
-        return Err(format!(
-            "no entrance could be derived from {monuments} placed Monument spawns — none of their \
-             prefabs carries a DungeonGridInfo in the bake. Either this world places no tunnel \
-             entrance, in which case the stage should not have been scheduled, or the bake does not \
-             reach the prefab that was placed"
-        ));
+        require_baked_monuments(ctx, &library)?;
     }
     Ok(Run {
         tunnel_folder: folder("TunnelFolder")?,
@@ -228,7 +263,36 @@ pub(crate) fn derive_run(ctx: &StageCtx) -> Result<Run, String> {
         transition_folder: folder("TransitionFolder")?,
         link_folder: folder("LinkFolder")?,
         entrances,
+        blockers: blockers_from_spawns(ctx, &library)?,
     })
+}
+
+/// `TerrainMeta.Path.DungeonGridBlockers` rebuilt from this run's own spawns: every active
+/// `DungeonGridBlocker` in every placed prefab, posed by Unity's per-level walk from the root.
+/// Order is irrelevant — the stage only ORs them into one cell mask.
+pub(crate) fn blockers_from_spawns(ctx: &StageCtx, library: &Library) -> Result<Vec<Blocker>, String> {
+    use crate::formats::bake::height_maps::{lossy_scale, world_position, world_rotation};
+    if !library.has_blockers {
+        return Err("the connects bake predates DungeonGridBlocker (no \"blockers\" key) — re-run \
+                    task bake so tools/prefabbake records them"
+            .to_string());
+    }
+    let rules = ctx.asset_rules()?;
+    let mut out = Vec::new();
+    for spawn in ctx.spawns.iter() {
+        let Some(prefab) = rules.by_id(spawn.id) else { continue };
+        let Some(baked) = library.blockers.get(&prefab.name) else { continue };
+        let root = spawn.transform_root();
+        for b in baked {
+            out.push(Blocker {
+                position: world_position(root, &b.chain),
+                rotation: world_rotation(root, &b.chain),
+                lossy_scale: lossy_scale(root, &b.chain),
+                bounds: Bounds::from_size(b.center, b.size),
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// `InfrastructureType`, by name because the stage compares `Type.ToString()` against its

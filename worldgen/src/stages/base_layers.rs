@@ -7,15 +7,15 @@
 //! chain: `GenerateBiome`'s boundary already holds the height map its native call reads. That is
 //! the difference between testing four functions and testing one pipeline.
 //!
-//! The seed and the world config come from the capture's `world.json`, not from defaults — a
-//! generator run with the wrong tier percentages produces a plausible map that is not this world's.
+//! The seed comes from the capture's `world.json` and the percentages from `Inputs::config` — which
+//! `chain` and `stage` fill from that same file — not from defaults: a generator run with the wrong
+//! tier percentages produces a plausible map that is not this world's.
 //!
 //! `RustNative` keeps process state: `generate_height` must run before the other three. See
 //! [`warm_up`].
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::runtime::config::WorldConfig;
 use crate::formats::json::{self, Value};
 use crate::terrain::native::RustNative;
 use crate::math::seed;
@@ -33,7 +33,7 @@ pub(crate) fn biome(ctx: &StageCtx) -> Result<StageOut, String> {
     let (native, world) = setup(ctx)?;
     warm_up(ctx, &native, &world)?;
     let map = layers::biome(&native, ctx.terrain, world.seed, world.loot, world.biome,
-        &world.config, &ctx.input.height);
+        &ctx.inputs.config, &ctx.input.height);
     Ok(StageOut { biome: Some(map), ..StageOut::default() })
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn topology(ctx: &StageCtx) -> Result<StageOut, String> {
     let (native, world) = setup(ctx)?;
     warm_up(ctx, &native, &world)?;
     let map = layers::topology(&native, ctx.terrain, world.seed, world.loot, world.biome,
-        &world.config, &ctx.input.height, &ctx.input.biome);
+        &ctx.inputs.config, &ctx.input.height, &ctx.input.biome);
     Ok(StageOut { topology: Some(map), ..StageOut::default() })
 }
 
@@ -82,31 +82,32 @@ fn warm_up(ctx: &StageCtx, native: &RustNative, world: &World) -> Result<(), Str
 /// angles, and every config percentage that reaches the call.
 type WarmKey = (String, u32, u32, u32, u32, u32, [u32; 8]);
 
-/// One `generate_height` per process per world, not one per stage that needs the library warm.
+/// One `generate_height` per world, not one per stage that needs the library warm.
 ///
 /// [`warm_up`] is load-bearing; *re-running* it is not — the call is deterministic once the state
 /// exists. The boundary comparison still happens per stage, against the memoised map.
+///
+/// **Only the most recent call is memoised, because the state is seed-dependent**: after seed B's
+/// `generate_height`, seed A's topology and splat come out wrong (`worldgen-lab reuse`, research
+/// 2026-10-26-rustmaps-parity/rustnative-reuse-test.md). A hit on an older world would skip the
+/// call that re-establishes A's state. One process may still walk many worlds in sequence.
 fn warm_height(ctx: &StageCtx, native: &RustNative, world: &World) -> Arc<Vec<i16>> {
-    static MEMO: OnceLock<Mutex<Vec<(WarmKey, Arc<Vec<i16>>)>>> = OnceLock::new();
-    let memo = MEMO.get_or_init(|| Mutex::new(Vec::new()));
+    static LAST: Mutex<Option<(WarmKey, Arc<Vec<i16>>)>> = Mutex::new(None);
     let key = warm_key(ctx, world);
-    if let Some(hit) = memo
-        .lock()
-        .ok()
-        .and_then(|memo| memo.iter().find(|(k, _)| *k == key).map(|(_, map)| Arc::clone(map)))
-    {
-        return hit;
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((k, map)) = last.as_ref() {
+        if *k == key {
+            return Arc::clone(map);
+        }
     }
     let height = Arc::new(layers::height(native, ctx.terrain, world.seed, world.loot, world.biome,
-        &world.config));
-    if let Ok(mut memo) = memo.lock() {
-        memo.push((key, Arc::clone(&height)));
-    }
+        &ctx.inputs.config));
+    *last = Some((key, Arc::clone(&height)));
     height
 }
 
 fn warm_key(ctx: &StageCtx, world: &World) -> WarmKey {
-    let config = &world.config;
+    let config = &ctx.inputs.config;
     (
         ctx.dll.to_string(),
         ctx.terrain.size,
@@ -132,11 +133,12 @@ struct World {
     seed: u32,
     loot: f32,
     biome: f32,
-    config: WorldConfig,
 }
 
 fn setup(ctx: &StageCtx) -> Result<(RustNative, World), String> {
-    Ok((RustNative::load(ctx.dll)?, world(ctx)?))
+    let mut world = world(ctx)?;
+    (world.loot, world.biome) = ctx.inputs.overrides.axis_angles(world.loot, world.biome);
+    Ok((RustNative::load(ctx.dll)?, world))
 }
 
 /// [`read_world`] memoised on the trace directory, for the reason [`crate::formats::runstate::vintage`] is:
@@ -171,7 +173,7 @@ fn read_world(ctx: &StageCtx) -> Result<World, String> {
     let seed = root.get("seed").and_then(Value::i64).ok_or("world.json has no seed")? as u32;
     let (loot, biome) = seed::axis_angles(seed);
     if let Some(recorded) = root.get("biomeAxisAngle").and_then(Value::f32) {
-        if recorded != biome {
+        if recorded != ctx.inputs.overrides.axis_angles(loot, biome).1 {
             return Err(format!(
                 "world.json records biomeAxisAngle {recorded} for seed {seed}, seed::axis_angles \
                  derives {biome} — the angle feeds every base generator, so fix that before \
@@ -180,23 +182,5 @@ fn read_world(ctx: &StageCtx) -> Result<World, String> {
         }
     }
 
-    let percentage = |key: &str, fallback: f32| {
-        root.path(&format!("config.{key}")).and_then(Value::f32).unwrap_or(fallback)
-    };
-    let default = WorldConfig::default();
-    Ok(World {
-        seed,
-        loot,
-        biome,
-        config: WorldConfig {
-            tier0: percentage("PercentageTier0", default.tier0),
-            tier1: percentage("PercentageTier1", default.tier1),
-            tier2: percentage("PercentageTier2", default.tier2),
-            biome_arid: percentage("PercentageBiomeArid", default.biome_arid),
-            biome_temperate: percentage("PercentageBiomeTemperate", default.biome_temperate),
-            biome_tundra: percentage("PercentageBiomeTundra", default.biome_tundra),
-            biome_arctic: percentage("PercentageBiomeArctic", default.biome_arctic),
-            biome_jungle: percentage("PercentageBiomeJungle", default.biome_jungle),
-        },
-    })
+    Ok(World { seed, loot, biome })
 }

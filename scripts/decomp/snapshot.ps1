@@ -80,7 +80,7 @@ foreach ($t in ($included | Sort-Object)) {
     $e = $inv[$t]
     $dest = Join-Path (Join-Path $srcDir $e.Assembly) $e.RelPath
     New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
-    # LF and no BOM so the snapshot is stable regardless of who runs it.
+    # LF and no BOM so the committed snapshot is stable regardless of who runs it.
     $text = (Get-Content $e.FullPath -Raw) -replace "`r`n", "`n"
     [IO.File]::WriteAllText($dest, $text, [Text.UTF8Encoding]::new($false))
 }
@@ -120,4 +120,4 @@ if (-not $From -and -not $KeepTemp) { Remove-Item $decomp -Recurse -Force }
 elseif ($KeepTemp) { Write-Host "decompile kept at $decomp" -ForegroundColor DarkGray }
 
 Write-Host "`nsnapshot written to $snapDir" -ForegroundColor Green
-Write-Host "next: task decomp:diff   (then task decomp:accept once it is read)" -ForegroundColor DarkGray
+Write-Host "next: task decomp:diff   (then commit snapshots/ on its own)" -ForegroundColor DarkGray

@@ -8,7 +8,7 @@ use super::iterate::{iterate, Frame, Observed, State, Traffic};
 use super::passes::Sim;
 use super::prepare::{self, calc_min_height, prepare_height};
 use super::water::OceanRuns;
-use super::{Frozen, Input, Output, ITERATIONS};
+use super::{Backend, Frozen, Input, Output, ITERATIONS};
 
 /// Returns the eroded height map in the same `i16` encoding as the input.
 pub fn run(input: &Input) -> Output {
@@ -63,8 +63,20 @@ pub fn run(input: &Input) -> Output {
         materialise_angle,
         traffic,
     };
-    for iteration in 0..ITERATIONS {
-        iterate(&frame, &mut profile, iteration, &mut state, &mut seen);
+    let device_seconds = match input.backend {
+        Backend::Gpu => match profile.time("gpu iterations", || gpu_iterations(&frame, &mut state, &mut seen)) {
+            Ok(seconds) => Some(seconds),
+            Err(why) => {
+                crate::say_err!("erosion: running on the CPU: {why}");
+                None
+            }
+        },
+        Backend::Cpu => None,
+    };
+    if device_seconds.is_none() {
+        for iteration in 0..ITERATIONS {
+            iterate(&frame, &mut profile, iteration, &mut state, &mut seen);
+        }
     }
 
     let delta = profile.time("delta height", || {
@@ -91,7 +103,18 @@ pub fn run(input: &Input) -> Output {
         angle: input.keep.angle.then_some(state.angle),
         iteration_hashes: seen.iteration_hashes,
         iteration_dumps: seen.iteration_dumps,
+        device_seconds,
     }
+}
+
+#[cfg(feature = "gpu-cuda")]
+fn gpu_iterations(frame: &Frame, state: &mut State, seen: &mut Observed) -> Result<f64, String> {
+    super::gpu::iterate_all(frame, state, seen)
+}
+
+#[cfg(not(feature = "gpu-cuda"))]
+fn gpu_iterations(_: &Frame, _: &mut State, _: &mut Observed) -> Result<f64, String> {
+    Err("this build has no --features gpu-cuda".to_string())
 }
 
 fn active_columns_and_frozen_stats(

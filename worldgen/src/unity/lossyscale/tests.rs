@@ -11,9 +11,9 @@ mod world_rotation;
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn lossy_scale_matches_every_captured_getter() {
-    let meshes = std::fs::read(crate::testkit::trace("25675327-1000-12345-procobj/procobj-meshes.bin")).unwrap();
+    let meshes = std::fs::read(crate::testkit::port_trace("1000-12345-procobj/procobj-meshes.bin")).unwrap();
     let transforms =
-        std::fs::read(crate::testkit::trace("25675327-1000-12345-procobj/procobj-transforms.bin")).unwrap();
+        std::fs::read(crate::testkit::port_trace("1000-12345-procobj/procobj-transforms.bin")).unwrap();
     let objects = read_objects(&meshes).unwrap();
     let transforms = read_transforms(&transforms).unwrap();
     let (mut exact, mut control, mut checked) = (0, 0, 0);

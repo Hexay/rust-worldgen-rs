@@ -1,7 +1,12 @@
 version: '3'
 
+# PORT_BUILD, PORT_PROTOCOL, RUST_SERVER_DIR: the target build. An environment variable wins.
+dotenv: [port-build.env]
+
 vars:
-  SERVER: '{{.RUST_SERVER_DIR | default "C:/rust-builds/staging-25675327"}}'
+  SERVER: '{{env "RUST_SERVER_DIR" | default .RUST_SERVER_DIR}}'
+  # Binaries the end-to-end gates build and score: release for anything timed, fast for correctness.
+  PROFILE: '{{env "PROFILE" | default "release"}}'
 
 env:
   RUST_MANAGED_DIR: '{{.SERVER}}/RustDedicated_Data/Managed'
@@ -17,11 +22,12 @@ tasks:
     deps: [probe:build]
     cmds:
       # pwsh, not powershell: the same line has to run on the Linux capture box.
-      - cmd: pwsh -NoProfile -Command "Copy-Item 'probe/bin/Release/netstandard2.1/MapExplorer.WorldProbe.dll' '{{.SERVER}}/HarmonyMods/' -Force"
+      # A fresh install has no HarmonyMods until its first boot.
+      - cmd: pwsh -NoProfile -Command "New-Item -ItemType Directory -Force '{{.SERVER}}/HarmonyMods' | Out-Null; Copy-Item 'probe/bin/Release/netstandard2.1/MapExplorer.WorldProbe.dll' '{{.SERVER}}/HarmonyMods/' -Force"
       - echo "deployed MapExplorer.WorldProbe.dll to {{.SERVER}}/HarmonyMods"
 
   gen:
-    desc: 'Run the worldgen binary (generate, chain) — task gen -- generate --seed 12345 --size 1000 --schedule ../traces/25675327-1000-12345'
+    desc: 'Run the worldgen binary (generate, chain) — task gen -- generate --seed 12345 --size 1000 --schedule ../traces/<build>-1000-12345'
     dir: worldgen
     cmds:
       - cargo run --profile fast --bin worldgen -- {{.CLI_ARGS}}
@@ -33,15 +39,18 @@ tasks:
       - cargo run --profile fast --bin worldgen-lab -- {{.CLI_ARGS}}
 
   test:
-    # Corpus tests run only when MAPX_TRACES is set at build time — see worldgen/src/testkit.rs.
+    # Corpus tests run only when MAPX_TRACES names an existing directory at build time — see worldgen/src/testkit.rs.
     desc: Unit tests; corpus tests too when MAPX_TRACES is set (seconds either way)
     dir: worldgen
     cmds:
-      - cargo test
+      - cargo test --profile fast
 
   test:all:
     desc: Unit tests plus the ignored trace tests, e.g. 512 erosion iterations (needs MAPX_TRACES)
     dir: worldgen
+    preconditions:
+      - sh: test -d "${MAPX_TRACES:-/nonexistent}"
+        msg: 'MAPX_TRACES ({{env "MAPX_TRACES"}}) is not a directory — --include-ignored would fail every corpus test'
     cmds:
       - cargo test --profile fast -- --include-ignored
 
@@ -58,46 +67,55 @@ tasks:
       - cargo run --release --bin worldgen-lab -- mem {{.CLI_ARGS}}
 
   profile:
-    desc: 'Per-pass split inside erosion — task profile -- --size 1000 --input ../traces/25675327-1000-12345/snapshots --threads 0'
+    desc: 'Per-pass split inside erosion — task profile -- --size 1000 --input ../traces/<build>-1000-12345/snapshots --threads 0'
     dir: worldgen
     cmds:
       - cargo run --release --bin worldgen-lab -- erosion --profile {{.CLI_ARGS}}
 
   bandwidth:
-    desc: 'Per-pass GB/s against a measured streaming ceiling — task bandwidth -- --size 4500 --input ../traces/25675327-4500-1337/snapshots --threads 0'
+    desc: 'Per-pass GB/s against a measured streaming ceiling — task bandwidth -- --size 4500 --input ../traces/<build>-4500-1337/snapshots --threads 0'
     dir: worldgen
     cmds:
       - cargo run --release --bin worldgen-lab -- erosion --bandwidth {{.CLI_ARGS}}
 
   domains:
-    desc: 'Range of the casts transport performs, over every cell of every iteration — task domains -- --size 1000 --input ../traces/25675327-1000-12345/snapshots --threads 0'
+    desc: 'Range of the casts transport performs, over every cell of every iteration — task domains -- --size 1000 --input ../traces/<build>-1000-12345/snapshots --threads 0'
     dir: worldgen
     cmds:
       - cargo run --release --bin worldgen-lab -- erosion --domains {{.CLI_ARGS}}
 
   flame:
-    desc: 'Line-level flamegraph of one command — task flame -- erosion --size 1000 --input ../traces/25675327-1000-12345/snapshots. Needs `cargo install flamegraph` and an elevated shell.'
+    desc: 'Line-level flamegraph of one command — task flame -- erosion --size 1000 --input ../traces/<build>-1000-12345/snapshots. Needs `cargo install flamegraph` and an elevated shell.'
     dir: worldgen
     cmds:
       - cargo flamegraph --bin worldgen-lab -- {{.CLI_ARGS}}
 
   chain:
-    desc: 'Run every ported stage on the PREVIOUS stage''s output — task chain -- --trace ../traces/25675327-1000-12345 --size 1000'
+    desc: 'Run every ported stage on the PREVIOUS stage''s output — task chain -- --trace ../traces/<build>-1000-12345 --size 1000'
     dir: worldgen
     cmds:
       - cargo run --profile fast -- chain {{.CLI_ARGS}}
 
   chain:profile:
-    desc: 'Per-stage run/score/churn for the whole walk — task chain:profile -- --trace ../traces/25675327-1000-12345 --size 1000. Add --features memprofile to the build for the byte columns; see docs/perf/PERF-CHAIN.md'
+    desc: 'Per-stage run/score/churn for the whole walk — task chain:profile -- --trace ../traces/<build>-1000-12345 --size 1000. Add --features memprofile to the build for the byte columns; see docs/perf/PERF-CHAIN.md'
     dir: worldgen
     cmds:
       - cargo run --release --bin worldgen -- chain --profile {{.CLI_ARGS}}
 
   chain:control:
-    desc: 'Prove chain can fail: poison the genesis, suppress patching, expect STALE at orders 3-9'
+    # Orders are per-(build, size) counters: re-read ORDER from the trace's stages.jsonl after a retarget.
+    desc: 'Prove chain can fail: poison the genesis, suppress patching, expect STALE up to ORDER (default 9)'
     dir: worldgen
+    vars:
+      # traces/ is ignored, so a worktree has none: resolve the main tree's, as bake-env.sh does.
+      TRACE:
+        sh: 'echo "${MAPX_TRACES:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/traces}/{{.PORT_BUILD}}-1000-12345"'
+      ORDER: '{{.ORDER | default "9"}}'
+    preconditions:
+      - sh: test -d {{.TRACE}}
+        msg: 'no trace at {{.TRACE}} — capture it first'
     cmds:
-      - cargo run --profile fast -- chain --trace ../traces/25675327-1000-12345 --size 1000 --input ../traces/25675327-1000-12345/snapshots/347-GenerateCliffTopology --no-patch --order 9
+      - cargo run --profile fast -- chain --trace {{.TRACE}} --size 1000 --input "$(set -- {{.TRACE}}/snapshots/*-GenerateCliffTopology; echo "$1")" --no-patch --order {{.ORDER}}
 
   probe:placers:
     desc: 'Capture the decor prefab rules and the placer funnel — task probe:placers -- -Seed 12345 -Size 1000'
@@ -114,24 +132,33 @@ tasks:
     cmds:
       - pwsh -NoProfile -File scripts/capture/probe-run.ps1 {{.CLI_ARGS}}
 
+  probe:custom:
+    desc: 'Capture with a WorldConfig and/or a mapx-overrides/1 file, audited — task probe:custom -- -Seed 12345 -Size 1000 -Full -Name <build>-1000-12345-x -WorldConfig f.json (docs/guides/CUSTOM-CAPTURES.md)'
+    cmds:
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 {{.CLI_ARGS}}
+
+  customcheck:
+    desc: 'Custom captures end to end: generate --world-config vs the game .map, readback bits, vanilla control — task customcheck -- <build>-1000-12345-cfg-tiers (docs/guides/CUSTOM-GENERATOR.md)'
+    cmds:
+      - bash scripts/verify/customcheck.sh {{.CLI_ARGS}}
+
+  tracediff:
+    desc: 'Artefact-by-artefact diff of two traces and the first stage where they part — task tracediff -- traces/A traces/B'
+    cmds:
+      - '{{if eq OS "windows"}}py -3{{else}}python3{{end}} scripts/capture/tracediff.py {{.CLI_ARGS}}'
+
   probe:rules:
     # A world capture runs MAPX_MONUMENT_RULES=0, so a stage's rules come from whichever sibling
     # trace sorts first — a different build, silently. After an update, capture rules here and point
     # MAPX_RULES_TRACE at the result. MAPX_MONUMENT_FOLDER is not optional: unscoped, the run dies
     # in the all-folders attribute warmup (server exits 1 at "Loading Monument Prefabs", nothing
-    # logged); scoped to what the stage declares it is 209 MB instead of ~1 GB. Rules are static per
-    # prefab, so size 1000 answers for 4500.
-    desc: 'Capture monument rules at the installed build — task probe:rules -- -Name 1000-12345-rules-b25'
+    # logged); scoped, it lists every autospawn folder. Rules are static per prefab, but only spawned
+    # monuments are recorded: 6000/1337 is the one mapcheck world with both tunnel entrance variants (LOCKSTEP §6).
+    desc: 'Capture monument rules at the installed build — task probe:rules -- -Name <build>-6000-1337-rules'
     env:
-      MAPX_MONUMENT_FOLDER: 'monument/xlarge,monument/large,monument/medium,monument/small'
+      MAPX_MONUMENT_FOLDER: 'monument/arctic_bases,monument/cave,monument/fishing_village,monument/harbor,monument/ice_lakes,monument/jungle_ruins,monument/large,monument/lighthouse,monument/medium,monument/military_bases,monument/offshore,monument/roadside,monument/small,monument/swamp,monument/tiny,monument/underwater_lab,monument/xlarge,mountain,tunnel-entrance,unique_environment/canyon,unique_environment/jungle,unique_environment/lake,unique_environment/oasis'
     cmds:
-      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -MonumentSurvey -Seed 12345 -Size 1000 {{.CLI_ARGS}}
-
-  lockstep:
-    desc: 'After a game update: re-trace both sizes and blame-table each — several minutes, ~1 GB'
-    cmds:
-      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -Seed 12345 -Size 1000 -Verify
-      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -Seed 1337 -Size 4500 -Verify
+      - pwsh -NoProfile -File scripts/capture/probe-run.ps1 -MonumentSurvey -Seed 1337 -Size 6000 {{.CLI_ARGS}}
 
   mapcheck:
     desc: 'End-to-end: generate each reference seed/size and compare the .map record by record against the game''s — scripts/verify/mapcheck.sh'
@@ -140,14 +167,16 @@ tasks:
 
   golden:
     desc: 'Refactor gate: generate .maps + chain table must be byte-identical to the recorded golden set — scripts/verify/golden.sh'
+    env: {PROFILE: '{{.PROFILE}}'}
     cmds:
-      - cargo build --release -q --manifest-path worldgen/Cargo.toml
+      - cargo build --profile {{.PROFILE}} -q --manifest-path worldgen/Cargo.toml
       - bash scripts/verify/golden.sh check
 
   golden:record:
     desc: 'Record the current binary''s output as the golden set (only after a deliberate behaviour change)'
+    env: {PROFILE: '{{.PROFILE}}'}
     cmds:
-      - cargo build --release -q --manifest-path worldgen/Cargo.toml
+      - cargo build --profile {{.PROFILE}} -q --manifest-path worldgen/Cargo.toml
       - bash scripts/verify/golden.sh record
 
   verify:all:
@@ -172,17 +201,12 @@ tasks:
       - pwsh -NoProfile -File scripts/decomp/snapshot.ps1 {{.CLI_ARGS}}
 
   decomp:diff:
-    desc: 'What changed since the accepted baseline — index first, then closure bodies'
+    desc: 'What changed since the last committed snapshot — index first, then closure bodies'
     cmds:
       - pwsh -NoProfile -File scripts/decomp/report.ps1 {{.CLI_ARGS}}
 
-  decomp:accept:
-    desc: 'Make the current snapshots/ the baseline decomp:diff compares against'
-    cmds:
-      - pwsh -NoProfile -File scripts/decomp/accept.ps1
-
   decomp:rot:
-    desc: 'Are the bodies the spec docs quote or pin by hash still true of the shipped build?'
+    desc: 'Are the verbatim bodies quoted in the spec docs still true of the shipped build?'
     cmds:
       - pwsh -NoProfile -File scripts/decomp/specrot.ps1 {{.CLI_ARGS}}
 
@@ -191,15 +215,15 @@ tasks:
     cmds:
       - pwsh -NoProfile -File scripts/decomp/regime.ps1 {{.CLI_ARGS}}
 
+  decomp:gate:
+    desc: 'Installed build vs committed snapshot, per class and per custom setting — task decomp:gate -- WorldConfig PlaceMonuments (no args: every setting)'
+    cmds:
+      - pwsh -NoProfile -File scripts/decomp/gate.ps1 {{.CLI_ARGS}}
+
   decomp:tag:
     desc: 'Propose spec tags for untagged C# fences — add -Apply to insert them'
     cmds:
       - pwsh -NoProfile -File scripts/decomp/tagspecs.ps1 {{.CLI_ARGS}}
-
-  decomp:hash:
-    desc: 'Hash tag pinning a member the specs describe in prose — task decomp:hash -- "Assembly-CSharp/PlaceMonuments#GetDistanceInfo"'
-    cmds:
-      - pwsh -NoProfile -File scripts/decomp/spechash.ps1 {{.CLI_ARGS}}
 
   reuse:build:
     desc: Build the process-reuse harness
@@ -217,12 +241,10 @@ tasks:
       - pwsh -NoProfile -File process-reuse/scripts/rerun.ps1 -Plan 1337,4242,1337 -Size 1000
 
   reuse:criu:
-    desc: 'Step 2 — install CRIU on the capture box (ssh host in MAPX_CAPTURE_HOST) and probe whether it can checkpoint the server'
-    requires:
-      vars: [MAPX_CAPTURE_HOST]
+    desc: 'Step 2 — install CRIU on the capture box and probe whether it can checkpoint the server'
     cmds:
-      - ssh {{.MAPX_CAPTURE_HOST}} 'bash -s' < process-reuse/criu/install-criu.sh
-      - ssh {{.MAPX_CAPTURE_HOST}} 'bash -s' < process-reuse/criu/feasibility.sh
+      - ssh dokploy-srv 'bash -s' < process-reuse/criu/install-criu.sh
+      - ssh dokploy-srv 'bash -s' < process-reuse/criu/feasibility.sh
 
   bake:
     desc: Bake every per-prefab library `generate` needs into bakes/<buildid>/ (slow; background it)
@@ -230,14 +252,32 @@ tasks:
       - bash scripts/bake/bake.sh {{.CLI_ARGS}}
 
   generate:
-    desc: 'Trace-free generate with the baked libraries — task generate -- 1337 4500 25675327-4500-1337 25675327-1000-12345'
+    desc: 'Trace-free generate with the baked libraries — task generate -- 1337 4500 <build>-4500-1337 <build>-1000-12345'
     cmds:
       - bash scripts/bake/generate.sh {{.CLI_ARGS}}
 
-  gen:verify:
-    desc: Deprecated alias for `task verify`
+  artefacts:
+    desc: 'Extract the build-keyed schedule + rule tables generate reads without a trace — task artefacts -- --build <build>'
     cmds:
-      - task: verify
+      - '{{if eq OS "windows"}}py -3{{else}}python3{{end}} scripts/bake/artefacts.py {{.CLI_ARGS}}'
+
+  doctor:
+    desc: 'Preflight for a trace-free generate: server build, artefacts, bakes, AVX2 — task doctor -- --size 4500'
+    dir: worldgen
+    cmds:
+      - cargo run --release -q --bin worldgen -- doctor {{.CLI_ARGS}}
+
+  map:
+    desc: 'Generate SIZE/SEED and open it in the viewer — task map SIZE=4500 SEED=1337 (Ctrl+C stops the servers)'
+    requires:
+      vars: [SIZE, SEED]
+    cmds:
+      - bash scripts/map/map.sh {{.SIZE}} {{.SEED}}
+
+  mapcheck:artefacts:
+    desc: 'mapcheck with no trace at all: every row generated from artefacts/<build> — scripts/verify/mapcheck.sh'
+    cmds:
+      - ARTEFACTS=1 bash scripts/verify/mapcheck.sh
 
   probe:collect:
     desc: 'Copy trace output back into traces/ — pass the run dir name, e.g. task probe:collect -- 1000-12345'

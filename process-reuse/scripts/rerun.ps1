@@ -93,7 +93,10 @@ try {
         '+server.identity', $identity,
         '+server.seed', "$($seeds[0])",
         '+server.worldsize', "$Size",
-        '+server.level', '"Procedural Map"'
+        '+server.level', '"Procedural Map"',
+        # Both default on since 26139947 and publish the map to files.facepunch.com.
+        '+server.autouploadmap', 'false',
+        '+server.autouploadmapimages', 'false'
     )
 
     Write-Host "`nrunning $($seeds.Count) generations (log: $log)..." -ForegroundColor DarkGray
@@ -125,6 +128,12 @@ finally {
 $destination = Join-Path $repo "traces/rerun-$($seeds -join '-')-$Size"
 New-Item -ItemType Directory -Force $destination | Out-Null
 if (Test-Path $outDir) { Copy-Item -Recurse -Force "$outDir/*" $destination }
+
+$uploads = @(Select-String -Path $log -Pattern 'uploaded to backend' -SimpleMatch -ErrorAction SilentlyContinue)
+if ($uploads) {
+    $uploads | ForEach-Object { Write-Host "UPLOADED: $($_.Line)" -ForegroundColor Red }
+    Write-Error "the server uploaded to Facepunch's backend despite +server.autouploadmap(images) false"; exit 1
+}
 
 if (-not (Test-Path $resultLog)) { Write-Error "no rerun.log — the harness never loaded; check $log"; exit 1 }
 

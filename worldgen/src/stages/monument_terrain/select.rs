@@ -82,11 +82,16 @@ fn run(ctx: &StageCtx) -> Result<Vec<crate::formats::addprefab::Added>, String> 
     // `monuments.json` whose attribute arrays are all `null`; selecting from it silently misplaces
     // every monument (no decor components, no anchors).
     // Timed apart from the search on purpose — see `crate::stagekit::monument::rules`.
+    let config = &ctx.inputs.config;
     let by_folder: Vec<Vec<crate::prefab::monument::MonumentPrefab>> = crate::stagekit::monument::stage::folders(ctx.fields)
         .iter()
         .map(|folder| {
+            // `Process` skips the folder outright, before `Prefab.Load`.
+            if folder.contains("underwater_lab") && !config.underwater_labs {
+                return Ok(Vec::new());
+            }
             let records = ctx.profile.time("rules read", || {
-                crate::stagekit::monument::rules::read_folder(ctx.trace, ctx.inputs.rules_pin(),folder)
+                crate::stagekit::monument::rules::read_allowed(ctx.trace, ctx.inputs, folder)
             })?;
             // Timed apart from the read because they fail in opposite directions: the read is
             // bounded by the file and the convert by how much of each record it walks, and the
@@ -96,9 +101,15 @@ fn run(ctx: &StageCtx) -> Result<Vec<crate::formats::addprefab::Added>, String> 
             })
         })
         .collect::<Result<_, String>>()?;
-    let loaded = ctx.profile.time("monument: load", || {
+    let mut loaded = ctx.profile.time("monument: load", || {
         crate::stagekit::monument::stage::load(ctx.fields, ctx.seed, ctx.terrain.size, by_folder)
     })?;
+    let mask = super::height_blend::mask_of(ctx)?;
+    ctx.profile.time("monument: blend cells", || super::height_blend::attach(ctx, &mut loaded, mask))?;
+    if loaded.arranged.is_empty() {
+        crate::say!("  AddPrefab: every folder of this instance is skipped or filtered out");
+        return Ok(Vec::new());
+    }
 
     // `TerrainMeta.Path.Monuments` as this stage found it — every monument every earlier instance
     // placed. Cross-stage state, so it comes from the boundary rather than being rebuilt.

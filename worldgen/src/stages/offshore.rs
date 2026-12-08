@@ -5,16 +5,28 @@
 //! is an edge-band sampler chosen by `seed % 4` **before** the two draws that use it, so the band a
 //! candidate lands in is a function of the RNG state rather than of the loop index.
 //!
-//! <!-- spec: Assembly-CSharp/PlaceMonumentsOffshore#Process,CheckRadius @ bc9004d70ba5 -->
-//!
-//! `Process` builds ten candidate groups and keeps the one with the strictly highest total score. In
-//! a group each prefab gets up to 10000 attempts and takes the first that passes, so there is no
-//! best-of-N within a prefab. An attempt draws a band and a position, takes its height from the
-//! height map, and is dropped if it lies within `DistanceBetweenMonuments` of a spawn already in
-//! the group. That radius test runs on the raw position, **before** the decor components move it;
-//! the placement and environment-volume gates run after. A group stops early once it holds
-//! `TargetCount` spawns. The per-prefab score is `priority^4` with no `100000` factor, unlike
-//! `PlaceMonuments`.
+//! ```csharp
+//! for (int j = 0; j < 10; j++) {                       // ten candidate groups
+//!     num = 0; a.Clear();
+//!     foreach (Prefab<MonumentInfo> prefab in array5) {
+//!         int num3 = (!prefab.Parameters) ? PrefabPriority.Low : (prefab.Parameters.Priority + 1);
+//!         int num4 = num3 * num3 * num3 * num3;        // NOT 100000 * p^4, unlike PlaceMonuments
+//!         for (int k = 0; k < 10000; k++) {
+//!             switch (seed % 4) { /* west | east | south | north band */ }
+//!             ...
+//!             if (!CheckRadius(a, pos, DistanceBetweenMonuments)) {
+//!                 prefab.ApplyDecorComponents(ref pos, ref rot, ref scale);
+//!                 if ((!prefab.Component || prefab.Component.CheckPlacement(pos, rot, scale))
+//!                     && prefab.ApplyEnvironmentVolumeChecks(pos, rot, scale)
+//!                     && !prefab.CheckEnvironmentVolumes(pos, rot, scale, Underground | TrainTunnels))
+//!                 { a.Add(item); num += num4; break; }
+//!             }
+//!         }
+//!         if (TargetCount > 0 && a.Count >= TargetCount) break;
+//!     }
+//!     if (num > num2) { num2 = num; Swap(ref a, ref b); }
+//! }
+//! ```
 //!
 //! # What it writes, and what scores it
 //!
@@ -103,7 +115,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let mut prefabs: Vec<Prefab> = Vec::new();
     for folder in &folders {
         let mut slots = Vec::new();
-        for entry in rules::read_folder(ctx.trace, ctx.inputs.rules_pin(),folder)? {
+        for entry in rules::read_allowed(ctx.trace, ctx.inputs, folder)? {
             let dumped = monument::one(&entry)?;
             // A folder listing the same prefab twice is two slots in the array, not one.
             for _ in 0..dumped.count.unwrap_or(1) {

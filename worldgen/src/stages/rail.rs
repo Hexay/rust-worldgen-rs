@@ -6,6 +6,7 @@ pub(crate) mod branching;
 pub(crate) mod common;
 pub(crate) mod junction;
 pub(crate) mod layout;
+pub(crate) mod lift;
 pub(crate) mod ring;
 pub(crate) mod siding;
 pub(crate) mod terrain;

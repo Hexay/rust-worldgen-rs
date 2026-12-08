@@ -38,7 +38,7 @@ pub(super) fn from_spawns(ctx: &StageCtx) -> Result<Vec<Monument>, String> {
     wanted.sort();
     wanted.dedup();
     let library = prefab_connects(ctx.trace, &wanted)?;
-    let info = rules::read(ctx.trace, ctx.inputs.rules_pin(),&wanted)?;
+    let info = rules::read(ctx.trace, ctx.inputs, &wanted)?;
     let children = crate::stagekit::dungeon::bake::open(&ctx.inputs.bakes)?;
 
     crate::runtime::degraded::note(
@@ -122,7 +122,19 @@ fn baked_connects(
         .iter()
         .filter(|c| keep(c))
         .map(|c| {
-            let (position, rotation, _) = world_of(spawn, &c.local);
+            // `transform.position` is the engine's per-level walk; decomposing the flattened matrix
+            // is an ulp off under `intersection-bb*`'s rotated parents (4500/4242 Rail 3 point 0).
+            // A chainless bake keeps the matrix route.
+            let (position, rotation) = if c.chain.is_empty() {
+                let (position, rotation, _) = world_of(spawn, &c.local);
+                (position, rotation)
+            } else {
+                let root = spawn.transform_root();
+                (
+                    crate::formats::bake::height_maps::world_position(root, &c.chain),
+                    crate::formats::bake::height_maps::world_rotation(root, &c.chain),
+                )
+            };
             Connect {
                 kind: crate::stagekit::dungeon::bake::type_name(c.type_value).to_string(),
                 position,

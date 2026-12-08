@@ -5,20 +5,36 @@
 //! donates to is chosen by the biome under the cell.
 
 use super::{apply_filter, Maps};
-use crate::terrain::sample::Sampler;
+use crate::terrain::sample::{coordinate, index, Sampler};
 use crate::terrain::splatmap::{self, Eval};
 use crate::terrain::SPLAT_CHANNELS;
 use crate::unity;
 
+const GRASS: i32 = 16;
+const FOREST: i32 = 32;
+const OCEAN: i32 = 128;
+const OCEANSIDE: i32 = 256;
+
+/// `TerrainSplatSet.Apply` -> `SplatMap.SetSplat(.., topologyNot)`: Grass and Forest skip any cell
+/// whose topology (read by point at the splat cell's centre) is Ocean|Oceanside (27148878+).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn splat_set(maps: &mut Maps, norm_x: f32, norm_z: f32, id: i32, opacity: f32, radius: f32, fade: f32) {
     let Some(channel) = channel_of(id) else { return };
+    let topology_not = if id == GRASS || id == FOREST { OCEAN | OCEANSIDE } else { 0 };
     let res = maps.terrain.splat_res;
     let terrain = maps.terrain;
+    let topology = &*maps.topology;
     let splat = &mut *maps.splat;
     apply_filter(terrain, res, norm_x, norm_z, radius, fade, |x, z, lerp| {
         if lerp <= 0.0 {
             return;
+        }
+        if topology_not != 0 {
+            let tx = index(coordinate(x, res), res);
+            let tz = index(coordinate(z, res), res);
+            if topology[(tz * res + tx) as usize] & topology_not != 0 {
+                return;
+            }
         }
         let at = ((channel as i32 * res + z) * res + x) as usize;
         let old = splatmap::byte2float(splat[at] as i32);

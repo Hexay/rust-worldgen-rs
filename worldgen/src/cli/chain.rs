@@ -82,7 +82,9 @@ pub fn run(args: &Args) -> usize {
     // Shared with the stages, so `--profile` also gets whatever internal split they declare. The
     // per-stage row says which stage to attack; this says which half of it.
     let profile = worldgen::runtime::profile::Profile::shared(args.profile);
-    let (inputs, switches, debug) = (Inputs::from_env(args), Switches::from_env(args), Debug::from_env(args));
+    let (mut inputs, switches, debug) = (Inputs::from_env(args), Switches::from_env(args), Debug::from_env(args));
+    inputs.config = worldgen::formats::worldconfig::recorded(&trace).unwrap_or_else(|e| fail(&e));
+    inputs.overrides = worldgen::runtime::overrides::recorded(&trace).unwrap_or_else(|e| fail(&e));
     let setup = Setup {
         terrain: &terrain,
         world_seed,

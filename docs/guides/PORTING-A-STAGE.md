@@ -7,10 +7,10 @@ this is the mechanics.
 
 ## The two captures
 
-| trace | seed | size | path |
+| trace | seed | size | absolute path |
 |---|--:|--:|---|
-| 1000 | 12345 | 1000 | `$MAPX_TRACES/1000-12345-all2` |
-| 4500 | 1337 | 4500 | `$MAPX_TRACES/4500-1337-connect` |
+| 1000 | 12345 | 1000 | `C:\Users\Hexay\rust-map-explorer\rust-seed-reversal\traces\1000-12345-all2` |
+| 4500 | 1337 | 4500 | `C:\Users\Hexay\rust-map-explorer\rust-seed-reversal\traces\4500-1337-connect` |
 
 At 4500 use `-connect`, not `-all2`. It is the same seed, size and build, plus each placed
 monument's `TerrainPathConnect` world transform — the field `GenerateRailLayout` and "Trail Layout"
@@ -24,7 +24,7 @@ are not reproducible once the game updates.
 
 **Check your stage has an oracle before you start.** `py -3 scripts/capture/layers.py traces/4500-1337-connect`
 prints which layers each stage moves; eleven move nothing at either size, and roughly sixty more
-write terrain through prefab rule data no capture holds. [CAPTURE-GAPS.md](../status/CAPTURE-GAPS.md) lists
+write terrain through prefab rule data no capture holds. [CAPTURE-GAPS.md](../history/CAPTURE-GAPS.md) lists
 both sets and what a capture would have to carry to unblock them. A stage in either set is not a
 porting job today.
 
@@ -106,9 +106,8 @@ report — it is a property of the pipeline worth writing down, not a defeat.
 
 ## Getting the C#
 
-**Read `snapshots/src/` first — do not shell out.** `task decomp:snapshot` writes every stage class
-and its transitive callees there as ILSpy output (gitignored — see
-[DECOMP-DIFF.md](DECOMP-DIFF.md#the-snapshot-is-local)), so use Glob/Grep/Read:
+**Read `snapshots/src/` first — do not shell out.** Every stage class and its transitive callees are
+committed there as ILSpy output, so use Glob/Grep/Read:
 
 ```
 snapshots/src/Assembly-CSharp/<Class>.cs
@@ -118,7 +117,7 @@ snapshots/index/Assembly-CSharp.idx        # one line per declaration, whole ass
 The index is the type-name lookup: grep it instead of guessing at `-t` and instead of `-l class`.
 Nested types live inside their parent's file, so `DistanceInfo` is in `PlaceMonuments.cs`.
 
-Only when a type is outside the snapshot closure (or in an assembly we do not snapshot, e.g.
+Only when a type is outside the committed closure (or in an assembly we do not snapshot, e.g.
 `Rust.Data.dll`) fall back to:
 
 ```

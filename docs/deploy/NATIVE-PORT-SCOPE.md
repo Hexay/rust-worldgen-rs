@@ -1,13 +1,15 @@
 # Scope: removing the `RustNative.dll` dependency
 
+> **Proposal, not adopted.** None of the `native:*` tasks in §5 exist; the measuring scripts are in
+> `scripts/native/`. Measurements are build 24983602 (286).
+
 The port FFIs into the game's own native library for six symbols. This measures what porting them
 would actually cost, and proposes the `native:*` tooling that makes both the port and the monthly
 re-check repeatable — the counterpart to `decomp:*` for code no managed decompile can see.
 
 Measured 2026-09-03 against
 `C:\steamcmd\...\Plugins\x86_64\RustNative.dll` (1,615,184 bytes, build 24983602). Method is
-docs/spec/NATIVE-READING.md's; the scripts are in the scratchpad and should move to `scripts/native/` if this
-is taken up.
+docs/spec/NATIVE-READING.md's; the scripts are in `scripts/native/`.
 
 ## 1. What we call, and who calls it
 
@@ -149,7 +151,7 @@ real one.
 
 ## 5. Proposed tooling — `task native:*`
 
-Mirrors `decomp:*`, same shape: a local snapshot, a diff that runs on day 0 of an update with no
+Mirrors `decomp:*`, same shape: a committed snapshot, a diff that runs on day 0 of an update with no
 game run, and a rot check. `scripts/native/` + `config.json` listing tracked binaries
 (`RustNative.dll`, `lib_burst_generated.dll`, `UnityPlayer.dll`) and tracked entry points.
 

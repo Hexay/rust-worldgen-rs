@@ -2,7 +2,7 @@
 
 The sessions that built this port were deleted by a transcript retention sweep (30-day default,
 now raised). This repo and its docs are the only record. Paste the block below into a fresh
-session started in the repo root.
+session started in `C:\Users\Hexay\rust-map-explorer`.
 
 ---
 

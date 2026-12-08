@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
-# Source, don't run: this machine's external installs, each overridable from the environment.
-# The PowerShell twin is paths.ps1; the Taskfile and worldgen's cli/env.rs carry the same default.
-export RUST_SERVER_DIR=${RUST_SERVER_DIR:-C:/rust-builds/staging-25675327}
+# Source, don't run: exports port-build.env's PORT_BUILD, PORT_PROTOCOL and RUST_SERVER_DIR; a
+# variable already in the environment wins. The PowerShell twin is paths.ps1.
+while IFS='=' read -r _key _value || [ -n "$_key" ]; do
+  _key=${_key//[[:space:]]/}
+  case $_key in ''|\#*) continue ;; esac
+  [ -n "${!_key:-}" ] || export "$_key=${_value%$'\r'}"
+done < "$(dirname "${BASH_SOURCE[0]}")/../port-build.env"
+unset _key _value

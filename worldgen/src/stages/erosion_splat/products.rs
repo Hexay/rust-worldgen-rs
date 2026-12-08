@@ -59,6 +59,7 @@ pub(super) fn erosion_products(ctx: &StageCtx, res: usize) -> Result<(Vec<f32>, 
         activity: false,
         freeze: None,
         keep: erosion::Keep::ALL,
+        backend: erosion::Backend::from_env(),
     });
 
     let delta = eroded.delta.expect("Keep::ALL asked for delta");

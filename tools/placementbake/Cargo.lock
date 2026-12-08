@@ -28,6 +28,23 @@ name = "rustmap-assets"
 version = "0.1.0"
 dependencies = [
  "lz4_flex",
+ "rustmap-format",
+ "rustmap-spawn",
+ "texture2ddecoder",
+]
+
+[[package]]
+name = "rustmap-format"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex",
+]
+
+[[package]]
+name = "rustmap-spawn"
+version = "0.1.0"
+dependencies = [
+ "rustmap-format",
 ]
 
 [[package]]

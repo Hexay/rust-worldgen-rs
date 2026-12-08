@@ -14,8 +14,11 @@
 //!   the store; see `mono-narrows-at-locals`.
 //! - `World.AddPrefab` writes the maps before the next step reads them, as in
 //!   [`crate::stages::decor::uniform`].
+//! - Build 27148878 added `CheckTerrainFootprint` after `IsValidLocation` and `FillTerrainFootprint`
+//!   ahead of `World.AddPrefab`; `watertreatment_pipe_access_point` carries one.
 
 use crate::prefab::assetrules::LoadedPrefab;
+use crate::prefab::terrainfootprint::{Footprint, HeightMap};
 use crate::terrain::context::Context;
 use crate::formats::json::Value;
 use crate::stagekit::path::PathList;
@@ -106,12 +109,15 @@ pub(crate) struct Placed {
 
 /// The walk over every eligible road, in `TerrainMeta.Path.Roads` order.
 ///
-/// `is_valid` is `IsValidLocation`; `context` is written as each placement lands.
+/// `is_valid` is `IsValidLocation`; `footprints` is aligned with `prefabs`; `context` is written
+/// as each placement lands.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn place(
     context: &mut Context,
     instance: &Instance,
     roads: &[PathList],
     prefabs: &[LoadedPrefab],
+    footprints: &[Option<Footprint>],
     mut seed: u32,
     world_seed: u32,
     is_valid: &dyn Fn(Vec3) -> bool,
@@ -153,7 +159,13 @@ pub(crate) fn place(
                     position.x = shift(point.x, across.x, along.x);
                     position.z = shift(point.z, across.z, along.z);
                     position.y = context.sampler(slerp::Model::default(), true).get_height(position);
-                    if let Some(spawn) = try_place(context, instance, prefab, world_seed, position, rotation, is_valid) {
+                    let footprint = footprints.get(index).and_then(Option::as_ref);
+                    if let Some(spawn) =
+                        try_place(context, instance, prefab, footprint, world_seed, position, rotation, is_valid)
+                    {
+                        if let Some(footprint) = footprint {
+                            footprint.fill(&context.terrain, &mut context.height, spawn.0, spawn.1, spawn.2);
+                        }
                         crate::stagekit::placer::spawn_prefab(context, &prefab.modifiers, spawn.0, spawn.1, spawn.2);
                         placed.push(Placed { prefab: index, pos: spawn.0, rot: spawn.1, scale: spawn.2 });
                         done = true;
@@ -166,11 +178,14 @@ pub(crate) fn place(
     placed
 }
 
-/// `TryPlace` — the gates in the C#'s order, each a plain reject.
+/// `TryPlace` — the gates in the C#'s order, each a plain reject. The caller does the
+/// `FillTerrainFootprint` that follows a pass.
+#[allow(clippy::too_many_arguments)]
 fn try_place(
     context: &Context,
     instance: &Instance,
     prefab: &LoadedPrefab,
+    footprint: Option<&Footprint>,
     world_seed: u32,
     position: Vec3,
     rotation: Quat,
@@ -195,7 +210,16 @@ fn try_place(
     if sampler.get_slope_norm(sampler.normalize_x(pos.x), sampler.normalize_z(pos.z)) > instance.max_slope {
         return None;
     }
-    is_valid(pos).then_some((pos, rot, scale))
+    if !is_valid(pos) {
+        return None;
+    }
+    if let Some(footprint) = footprint {
+        let map = HeightMap { terrain: &context.terrain, height: &context.height };
+        if !footprint.check(&map, pos, rot, scale) {
+            return None;
+        }
+    }
+    Some((pos, rot, scale))
 }
 
 /// The stage's inputs, the walk, and the claim.
@@ -206,13 +230,20 @@ pub(crate) fn run(
 ) -> Result<crate::stagekit::StageOut, String> {
     let folder = crate::stagekit::placer::resource_folder(ctx.fields)?;
     let rules = ctx.asset_rules()?;
-    let prefabs = crate::prefab::assetrules::load_folder(&rules, folder, true, &["terrainAnchors", "decorComponents"])?;
+    let config = &ctx.inputs.config;
+    let prefabs =
+        crate::prefab::assetrules::load_folder(&rules, folder, true, &["terrainAnchors", "decorComponents"], config)?;
     if prefabs.is_empty() {
+        if config.filters_prefabs() {
+            crate::say!("  every prefab in {folder} is filtered out");
+            return Ok(crate::stagekit::unchanged(ctx));
+        }
         return Err(format!("empty decor folder: {folder}"));
     }
+    let footprints = crate::stagekit::placer::footprints(ctx, prefabs.iter().map(|p| p.name.as_str()))?;
     let roads = ctx.paths_of("Road")?;
     let mut context = crate::stagekit::boundary(ctx);
-    let placed = place(&mut context, instance, &roads, &prefabs, ctx.seed, ctx.world_seed, is_valid);
+    let placed = place(&mut context, instance, &roads, &prefabs, &footprints, ctx.seed, ctx.world_seed, is_valid);
     crate::say!("  {} prefabs from {folder}, {} roads, {} placed", prefabs.len(), roads.len(), placed.len());
     if ctx.debug.decor_roadside_probe {
         for p in &placed {

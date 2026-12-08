@@ -132,12 +132,6 @@ pub struct Hull {
 /// `PxConvexFlag` bits.
 pub(crate) mod flag {
     pub(crate) const COMPUTE_CONVEX: u32 = 1 << 1;
-    #[cfg(test)]
-    pub(crate) const CHECK_ZERO_AREA_TRIANGLES: u32 = 1 << 2;
-    #[cfg(test)]
-    pub(crate) const PLANE_SHIFTING: u32 = 1 << 5;
-    #[cfg(test)]
-    pub(crate) const SHIFT_VERTICES: u32 = 1 << 8;
 }
 
 /// `PxCookingParams` for a convex, defaulted as `PxCookingParams(PxTolerancesScale())` sets them.
@@ -181,22 +175,6 @@ extern "C" {
     ) -> i32;
 }
 
-#[cfg(all(test, feature = "physx"))]
-extern "C" {
-    fn px_raycast_convex(
-        q4: *const f32,
-        p3: *const f32,
-        scale3: *const f32,
-        srot4: *const f32,
-        planes: *const f32,
-        npolys: i32,
-        origin3: *const f32,
-        dir3: *const f32,
-        max_dist: f32,
-        out_pos: *mut f32,
-    ) -> i32;
-}
-
 /// PhysX's own convex cooking over `points`.
 #[cfg(feature = "physx")]
 pub fn cook_physx(points: &[Vec3], cooking: Cooking) -> Option<Hull> {
@@ -229,36 +207,5 @@ pub fn cook_physx(points: &[Vec3], cooking: Cooking) -> Option<Hull> {
 
 #[cfg(not(feature = "physx"))]
 pub fn cook_physx(_points: &[Vec3], _cooking: Cooking) -> Option<Hull> {
-    None
-}
-
-/// `raycast_convexMesh` compiled from PhysX's headers over `hull`; the hit's world y.
-#[cfg(all(test, feature = "physx"))]
-pub(crate) fn cast_physx(hull: &Hull, object: &Object, origin: Vec3, direction: Vec3, max_distance: f32, scale: Vec3) -> Option<f32> {
-    let q = super::raycast::pose_rotation(object);
-    let p = object.position;
-    let flat: Vec<f32> = hull.planes.iter().flatten().copied().collect();
-    let mut out = [0.0f32; 3];
-    // SAFETY: each pointer is to as many floats as `px_raycast_convex` indexes (4/3/3, `npolys * 4`,
-    // 3/3, 3 out) — the temporaries last the statement — and it takes the null `srot4` as identity.
-    let hit = unsafe {
-        px_raycast_convex(
-            [q.x, q.y, q.z, q.w].as_ptr(),
-            [p.x, p.y, p.z].as_ptr(),
-            [scale.x, scale.y, scale.z].as_ptr(),
-            std::ptr::null(),
-            flat.as_ptr(),
-            hull.planes.len() as i32,
-            [origin.x, origin.y, origin.z].as_ptr(),
-            [direction.x, direction.y, direction.z].as_ptr(),
-            max_distance,
-            out.as_mut_ptr(),
-        )
-    };
-    (hit != 0).then_some(out[1])
-}
-
-#[cfg(all(test, not(feature = "physx")))]
-pub(crate) fn cast_physx(_hull: &Hull, _object: &Object, _origin: Vec3, _direction: Vec3, _max_distance: f32, _scale: Vec3) -> Option<f32> {
     None
 }

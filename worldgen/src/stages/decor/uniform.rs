@@ -178,7 +178,7 @@ pub(crate) fn run_with(ctx: &StageCtx, is_valid: &dyn Fn(Vec3) -> bool) -> Resul
         filter_mode: placer::try_filter_mode(fields.get("FilterMode"))?,
     };
 
-    let decor = placer::Decor::load(ctx)?;
+    let Some(decor) = placer::Decor::load(ctx)? else { return Ok(crate::stagekit::unchanged(ctx)) };
     // Only a prefab with an EnvironmentVolumeCheck reads the scene; loading it regardless refuses
     // stages whose own spawns grow the volume set (PlaceWaterTreatmentPipes @82).
     let scene = if decor.prefabs.iter().any(|p| !p.env_checks.is_empty()) { placer::scene(ctx)? } else { None };

@@ -165,13 +165,16 @@ fn the_blocked_message_names_the_dump_and_the_env_var() {
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn the_stage_leaves_a_topology_delta_a_diff_can_score() {
-    for (name, before, after) in [
-        ("25675327-1000-12345", "101-PlaceMonuments", "103-GenerateDungeonBase"),
-        ("25675327-4500-1337", "101-PlaceMonuments", "103-GenerateDungeonBase"),
-    ] {
-        let snapshots = crate::testkit::trace(&format!("{name}/snapshots"));
-        let read = |dir: &str| std::fs::read(snapshots.join(dir).join("topology.bin")).unwrap();
-        let (input, output) = (read(before), read(after));
+    for (name, _) in crate::testkit::WORLDS {
+        let trace = crate::testkit::port_trace(name);
+        let after = crate::testkit::stage(&trace, "GenerateDungeonBase");
+        // Its input: the `-in` boundary, else the last snapshot before it, whatever stage wrote that.
+        let snapshots = trace.join("snapshots");
+        let before = crate::formats::snapshots::snapshot_dir(&snapshots, "-GenerateDungeonBase-in")
+            .or_else(|| crate::formats::snapshots::snapshot_before(&snapshots, "-GenerateDungeonBase"))
+            .unwrap_or_else(|| panic!("{name}: no snapshot before GenerateDungeonBase"));
+        let read = |dir: &std::path::Path| std::fs::read(dir.join("topology.bin")).unwrap();
+        let (input, output) = (read(&before), read(&after));
         assert_eq!(input.len(), output.len(), "{name}: topology maps differ in size");
         let changed = input.chunks(4).zip(output.chunks(4)).filter(|(a, b)| a != b).count();
         assert!(changed > 0, "{name}: the stage changed no topology cell — the boundary is vacuous");

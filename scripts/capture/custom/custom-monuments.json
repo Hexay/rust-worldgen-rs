@@ -1,0 +1,12 @@
+{
+  "largeMonuments": [
+    { "type": "Launch Site", "desired": true },
+    { "type": "Airfield", "tierPreferences": [ { "tierType": "Tier0", "selection": "Wanted" } ] }
+  ],
+  "smallMonuments": [
+    { "type": "Satellite Dish", "amount": 3 },
+    { "type": "Sphere Tank", "distanceRules": [ { "target": "Sphere Tank", "minDistance": 300 } ] },
+    { "type": "Gas Station", "spacing": 150 }
+  ],
+  "lakesConfiguration": { "generate": "Wanted", "minAmount": 1, "maxAmount": 1 }
+}

@@ -5,34 +5,36 @@
 #   scripts/verify/golden.sh check     # re-run and diff against it; exit non-zero on any difference
 #
 # Covers generate's .map for every mapcheck row (fixed timestamp, so bytes are comparable) and the
-# chain verdict table with timings stripped. BIN overrides the binary (default: this tree's release).
+# chain verdict table with timings stripped. BIN/PROFILE pick the binary (inputs.sh).
+# GOLDEN_GEN_ARGS is appended to every generate call (word-split), e.g. "--custom vanilla.json":
+# a settings file that must change nothing is gated by `check` with it set.
 set -u
 MODE=${1:-check}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-. "$ROOT/scripts/bake/bake-env.sh" || exit 2
-T=$MAPX_TRACES
-BIN=${BIN:-$ROOT/worldgen/target/release/worldgen.exe}
+. "$ROOT/scripts/verify/inputs.sh"
+need_traces "$RULES" "$MONUMENT_RULES" "$ASSETS"
 GOLD=$T/golden
+[ "$MODE" = record ] || [ -f "$GOLD/maps.sha256" ] || { echo "no golden set in $GOLD — task golden:record first" >&2; exit 2; }
 OUT=$(mktemp -d)
 mkdir -p "$GOLD"
 
 gen() {
-  local seed=$1 size=$2 schedule=$3 rules=$4 assets=$5
+  local seed=$1 size=$2
   local name=$size-$seed.map
-  MAPX_RULES_TRACE=$T/$rules MAPX_ASSET_RULES=$T/$assets/assetrules.json "$BIN" generate --seed "$seed" --size "$size" --threads 0 --partial \
-    --timestamp 0 --schedule "$T/$schedule" --rules "$T/$rules" --out "$OUT/$name" \
+  MAPX_RULES_TRACE=$T/$MONUMENT_RULES MAPX_ASSET_RULES=$T/$(assets_for "$size")/assetrules.json "$BIN" generate --seed "$seed" --size "$size" --threads 0 --partial \
+    --timestamp 0 --schedule "$T/$PORT_BUILD-$size-$seed" --rules "$T/$RULES" --out "$OUT/$name" ${GOLDEN_GEN_ARGS:-} \
     > "$OUT/$name.log" 2>&1 || { echo "generate $size/$seed failed — see $OUT/$name.log"; exit 2; }
   (cd "$OUT" && sha256sum "$name") >> "$OUT/maps.sha256"
 }
 
 # The cheap rows of scripts/verify/mapcheck.sh; 3500/2024 is left to mapcheck, at ~45 s a row.
-gen 12345 1000 25675327-1000-12345 25675327-1000-12345 25675327-4500-1337-assetrules
-gen 1337 4500 25675327-4500-1337 25675327-1000-12345 25675327-4500-1337-assetrules
-gen 777 2000 25675327-2000-777 25675327-1000-12345 25675327-4500-1337-assetrules
-gen 31337 3000 25675327-3000-31337 25675327-1000-12345 25675327-4500-1337-assetrules
+gen 12345 1000
+gen 1337 4500
+gen 777 2000
+gen 31337 3000
 
 # Timings vary run to run; everything else in the table must not.
-"$BIN" chain --trace "$T/25675327-1000-12345" --size 1000 2>&1 \
+"$BIN" chain --trace "$T/$RULES" --size 1000 2>&1 \
   | sed -E 's/[0-9]+(\.[0-9]+)? ?(ns|µs|us|ms|s)\b/<t>/g' > "$OUT/chain.txt"
 
 if [ "$MODE" = record ]; then

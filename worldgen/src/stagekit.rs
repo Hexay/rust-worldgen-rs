@@ -94,3 +94,9 @@ pub(crate) fn claim(context: Context) -> StageOut {
         ..StageOut::default()
     }
 }
+
+/// The claim of a stage that returned before doing anything — a `WorldConfig` switch, or a folder
+/// the prefab filter emptied. An empty claim would read as a failure; see [`StageOut::is_empty`].
+pub(crate) fn unchanged(ctx: &StageCtx) -> StageOut {
+    claim(boundary(ctx))
+}

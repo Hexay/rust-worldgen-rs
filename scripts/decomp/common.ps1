@@ -6,7 +6,6 @@ $script:DecompDir = Split-Path -Parent $PSCommandPath
 $script:RepoRoot = Split-Path -Parent (Split-Path -Parent $script:DecompDir)
 
 function Get-DecompRoot { $script:RepoRoot }
-function Get-BaselineDir { Join-Path $script:RepoRoot 'snapshots-baseline' }
 function Get-DecompConfig { Get-Content (Join-Path $script:DecompDir 'config.json') -Raw | ConvertFrom-Json }
 
 function Resolve-ManagedDir {
@@ -88,6 +87,22 @@ function Invoke-Decompile {
     $OutDir
 }
 
+# Full decompile of every configured assembly, keyed on Assembly-CSharp's hash. Gitignored; rebuilt
+# when the build moves. Bodies outside the committed closure live only here.
+function Get-DecompCache {
+    param([string]$ManagedDir, [switch]$Refresh, [switch]$AllowVersionDrift)
+    $cfg = Get-DecompConfig
+    $stamp = (Get-FileHash (Join-Path $ManagedDir 'Assembly-CSharp.dll') -Algorithm SHA256).Hash.Substring(0, 12).ToLower()
+    $cache = Join-Path $script:RepoRoot ".decomp-cache/$stamp"
+    if ($Refresh -and (Test-Path $cache)) { Remove-Item $cache -Recurse -Force }
+    if (-not (Test-Path $cache)) {
+        Assert-IlspyPin $cfg.ilspycmdVersion -AllowVersionDrift:$AllowVersionDrift | Out-Null
+        Write-Host "building decompile cache for build $stamp (one-off, ~30 s) ..." -ForegroundColor DarkGray
+        Invoke-Decompile -ManagedDir $ManagedDir -Assemblies $cfg.assemblies -OutDir $cache | Out-Null
+    }
+    $cache
+}
+
 function Test-ExcludedFile {
     param([string]$RelPath, [string[]]$Patterns)
     foreach ($pat in $Patterns) { if ($RelPath -like "*$pat") { return $true } }
@@ -146,57 +161,6 @@ function Split-QuoteChunks {
 function Get-RenumberInsensitive {
     param([string]$Text)
     [regex]::Replace($Text, '\b([A-Za-z_][A-Za-z0-9_]*?)\d+\b', '$1#')
-}
-
-$script:SpecTagRe = '^\s*<!--\s*spec:\s*([^/\s]+)/([A-Za-z0-9_.]+?)(?:#(\S+))?(?:\s+@\s*([0-9a-f]{12}))?\s*-->\s*$'
-
-# One .cs per top-level type; nested types live in their parent's file.
-function Find-TypeFile {
-    param([string]$DecompDir, [string]$Assembly, [string]$Type)
-    $asmDir = Join-Path $DecompDir $Assembly
-    if (-not (Test-Path $asmDir)) { return $null }
-    Get-ChildItem $asmDir -Recurse -Filter "$Type.cs" | Select-Object -First 1
-}
-
-# Every declaration named $Name in a decompiled type, overloads included, each with its body. ILSpy
-# closes a block at its opener's indentation, so a body ends at the first line that is exactly that
-# indentation plus `}`. Statements never start with a modifier, so a call site cannot match.
-function Get-MemberSource {
-    param([string]$TypeText, [string]$Name)
-    $lines = $TypeText -split "\r?\n"
-    $n = [regex]::Escape($Name)
-    $declRe = "^(\t*)(?:public|protected|internal|private|static|abstract|sealed|virtual|override|readonly|const|extern|unsafe|partial|new|async)\b.*(?:\b$n\s*[(<]|\b(?:class|struct|enum|interface)\s+$n\b|\s$n\s*(?:[=;{]|$))"
-    $out = [Collections.Generic.List[string]]::new()
-    for ($i = 0; $i -lt $lines.Count; $i++) {
-        $m = [regex]::Match($lines[$i], $declRe)
-        if (-not $m.Success) { continue }
-        $indent = $m.Groups[1].Value
-        $out.Add($lines[$i])
-        if ($i + 1 -lt $lines.Count -and $lines[$i + 1] -ceq "$indent{") {
-            for ($i++; $i -lt $lines.Count; $i++) {
-                $out.Add($lines[$i])
-                if ($lines[$i] -ceq "$indent}") { break }
-            }
-        }
-    }
-    $out -join "`n"
-}
-
-# Exact modulo whitespace, with no renumbering tolerance: a member's locals only renumber when that
-# member's own body changed, which is the thing to report. Null when a named member is absent.
-function Get-MemberHash {
-    param([string]$TypeText, [string[]]$Members)
-    $source = if ($Members) {
-        $parts = foreach ($m in $Members) {
-            $s = Get-MemberSource $TypeText $m
-            if (-not $s) { return $null }
-            $s
-        }
-        $parts -join "`n"
-    }
-    else { $TypeText }
-    $bytes = [Text.Encoding]::UTF8.GetBytes((Get-NormalizedCode $source))
-    ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($bytes)) -replace '-', '').Substring(0, 12).ToLowerInvariant()
 }
 
 # Ok       — verbatim.

@@ -16,9 +16,9 @@ use super::{Input, Quirks};
 /// checkable at a glance.
 pub(super) struct Sim {
     pub(super) res: usize,
-    cell_area: f32,
-    inv_cell_area: f32,
-    norm_y: f32,
+    pub(super) cell_area: f32,
+    pub(super) inv_cell_area: f32,
+    pub(super) norm_y: f32,
     pub(super) ocean_level: f32,
     trig: Trig,
     quirks: Quirks,

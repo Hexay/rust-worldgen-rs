@@ -83,12 +83,12 @@ fn a_transform_without_bits_is_refused() {
 /// against my reading of it and not against the file. This one reads the real sweep.
 ///
 /// Structural assertions only, deliberately: the counts in a capture move with the game build and a
-/// test that pins them fails for the wrong reason. `traces/25675327-4500-1337-rules` is collected,
-/// not committed; `25675327-4500-1337-assetrules` predates the probe's `bits` output and fails `read`.
+/// test that pins them fails for the wrong reason. `traces/<build>-4500-1337-assetrules` is collected,
+/// not committed.
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn the_real_sweep_parses() {
-    let path = crate::testkit::trace("25675327-4500-1337-rules/assetrules.json");
+    let path = crate::testkit::port_trace("4500-1337-assetrules/assetrules.json");
 
     let (walked, prefabs) = read(&path).expect("the dungeon sweep parses");
     assert!(walked, "this trace exists to carry the walk");

@@ -1,7 +1,8 @@
 //! `GenerateRailRing` — order 47 at both sizes, "Rail Ring".
 //!
 //! One closed loop of track around the map, A*-routed corner to corner over a costmap derived from
-//! slope, topology and the placement map. It is a no-op below `MinWorldSize` (4250).
+//! slope, topology and the placement map. It is a no-op below `MinWorldSize` (4250) and when
+//! `WorldConfig.AboveGroundRails` is off.
 //!
 //! The stage's `seedIn` is never read: `CreateRailCostmap` takes `ref seed` and does not draw, and
 //! the ring geometry is fixed at `res/4`. Rails are the one ring that also pushes: every
@@ -44,7 +45,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
     let min_world_size =
         ctx.fields.get("MinWorldSize").and_then(Value::i64).unwrap_or(4250) as u32;
 
-    if ctx.terrain.size >= min_world_size {
+    if ctx.inputs.config.above_ground_rails && ctx.terrain.size >= min_world_size {
         let sampler = ctx.input.sampler(crate::unity::slerp::Model::default(), true);
         let mut finder = PathFinder::new(
             costmap::rail(&sampler),

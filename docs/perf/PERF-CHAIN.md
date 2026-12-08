@@ -2,7 +2,9 @@
 
 > **Read this as history.** The numbers below are from September 2026, on builds 286 and 287, and
 > mostly at size 1000. The current picture — a size-4500 map in about 33 s, with the per-stage
-> changes that got it there — is not written up here. `generate --profile`
+> changes that got it there — is in
+> [the 2026-10-03 perf pass](../../claude_docs/research/2026-10-03-perf/README.md) and
+> [the 2026-09-30 survey](../../claude_docs/research/archive/2026-09-30-perf/README.md). `generate --profile`
 > is now the tool of record, not `chain --profile`; commands written here as `worldgen <cmd>` are in
 > `worldgen-lab`.
 

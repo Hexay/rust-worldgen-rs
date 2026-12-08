@@ -81,13 +81,14 @@ pub(super) fn use_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> 
     if placed.is_empty() {
         return Ok(());
     }
+    let total = placed.len();
     let path = crate::formats::placementmatrix::locate(ctx.trace);
     let Some(spawns) = crate::formats::placementmatrix::read(&path, ctx.order as i64)? else {
         // Derivable rather than degraded: the file records the three arguments SpawnPrefab was
         // handed, and those are recoverable from the spawn records. Only say DEGRADED for the
         // monuments that derivation could not reach.
-        let (derived, total) = derive_spawn_transforms(ctx, placed);
-        if derived == total {
+        let missed = derive_spawn_transforms(ctx, placed.iter_mut());
+        if missed.is_empty() {
             return Ok(());
         }
         // A note, not a println: the 1-2 ulp fallback scores like a rounding bug, and `verify.ps1`
@@ -96,12 +97,11 @@ pub(super) fn use_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> 
             "placement-matrices.json",
             "the trace root",
             &format!(
-                "{} of {} monuments matched no spawn record either, so they keep the \
+                "{} of {total} monuments matched no spawn record either, so they keep the \
                  landmarks.json transform, whose rotation and lossyScale are matrix readbacks \
                  rather than the arguments SpawnPrefab passed — 1-2 ulps of uv, measured at \
                  470/21/421 height/biome/splat bytes on mountain-1337-5000",
-                placed.len() - derived,
-                placed.len()
+                missed.len(),
             ),
             "re-capture with MAPX_PLACEMENT_MATRIX set; 4500-1337-connect and 1000-12345-all2 \
              carry the file",
@@ -109,8 +109,7 @@ pub(super) fn use_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> 
         return Ok(());
     };
     let mut by_prefab = crate::formats::placementmatrix::by_prefab(spawns);
-    let total = placed.len();
-    let mut missed: Vec<String> = Vec::new();
+    let mut absent: Vec<&mut Placement> = Vec::new();
     for monument in placed.iter_mut() {
         // Drained front-first so repeated prefabs pair with the monuments in placement order.
         let spawn = by_prefab.get_mut(&monument.name).filter(|q| !q.is_empty()).map(|q| q.remove(0));
@@ -120,9 +119,11 @@ pub(super) fn use_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> 
                 monument.rotation = spawn.rotation;
                 monument.scale = spawn.scale;
             }
-            None => missed.push(monument.name.clone()),
+            None => absent.push(monument),
         }
     }
+    // A scoped sibling dump (`placementmatrix::locate`) covers only its folders; the rest derive.
+    let missed = derive_spawn_transforms(ctx, absent);
     if !missed.is_empty() {
         // On a current capture this means the dump was scoped too narrowly or stopped short of this
         // order; the probe's modifier hook covers prefabs with no `TerrainPlacement`.
@@ -130,8 +131,8 @@ pub(super) fn use_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> 
             "placement-matrices.json-records",
             "placement-matrices.json, which exists but is short",
             &format!(
-                "{} of {total} monuments are not in it and keep the landmarks transform, worth \
-                 1-2 ulps of uv each: {}",
+                "{} of {total} monuments are neither in it nor derivable and keep the landmarks \
+                 transform, worth 1-2 ulps of uv each: {}",
                 missed.len(),
                 missed.join(", ")
             ),
@@ -153,7 +154,11 @@ pub(super) fn use_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> 
 /// the serialiser was handed, which is a different value from the one that reached the placements.
 ///
 /// Position is the join key rather than a thing corrected — it is exact in every recording.
-fn derive_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> (usize, usize) {
+/// Returns the names of the monuments no spawn record reached.
+fn derive_spawn_transforms<'a>(
+    ctx: &StageCtx,
+    placed: impl IntoIterator<Item = &'a mut Placement>,
+) -> Vec<String> {
     let key = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
     let mut by_position: std::collections::HashMap<[u32; 3], (Vec3, Vec3)> =
         std::collections::HashMap::new();
@@ -168,15 +173,16 @@ fn derive_spawn_transforms(ctx: &StageCtx, placed: &mut [Placement]) -> (usize, 
         }
     }
 
-    let total = placed.len();
-    let mut derived = 0;
-    for monument in placed.iter_mut() {
-        let Some((euler, scale)) = by_position.get(&key(monument.position)) else { continue };
+    let mut missed = Vec::new();
+    for monument in placed {
+        let Some((euler, scale)) = by_position.get(&key(monument.position)) else {
+            missed.push(monument.name.clone());
+            continue;
+        };
         monument.rotation = Quat::euler(euler.x, euler.y, euler.z);
         monument.scale = *scale;
-        derived += 1;
     }
-    (derived, total)
+    missed
 }
 
 fn output_dir(ctx: &StageCtx) -> Result<PathBuf, String> {

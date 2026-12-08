@@ -3,7 +3,7 @@
 use super::{trace, Maps};
 use crate::terrain::splatmap::{byte2float, float2byte, Eval};
 use crate::math::mathx::float2short_mono;
-use crate::terrain::sample::index;
+use crate::terrain::sample::{self, index};
 use crate::terrain::Terrain;
 use crate::unity::{self, v2};
 
@@ -48,6 +48,9 @@ pub(super) fn carve(maps: &mut Maps, norm_x: f32, norm_z: f32, opacity: f32, rad
         }
     });
 }
+
+/// `TerrainHeightSet.RiverFade`, metres.
+const TOPOLOGY_FADE: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum HeightOp {
@@ -140,11 +143,21 @@ pub(super) fn height(
     radius: f32,
     fade: f32,
     op: HeightOp,
+    topology_not: i32,
 ) {
     let res = maps.terrain.height_res;
     let terrain = maps.terrain;
     let height = &mut *maps.height;
-    apply_filter(terrain, res, norm_x, norm_z, radius, fade, |x, z, lerp| {
+    let topology = &maps.topology[..];
+    // `TerrainMap.ApplyFilter(..., topologyNot, topologyFade, action)`: the per-cell fade wraps the
+    // action only when the mask lies within `radius + topologyFade` (a disc in cells, as ever).
+    let faded = topology_not != 0
+        && sample::has_topology(terrain, topology, norm_x, norm_z, radius + TOPOLOGY_FADE, topology_not);
+    apply_filter(terrain, res, norm_x, norm_z, radius, fade, |x, z, mut lerp| {
+        if faded && lerp > 0.0 {
+            let (cx, cz) = (sample::coordinate(x, res), sample::coordinate(z, res));
+            lerp *= sample::get_topology_fade(terrain, topology, cx, cz, topology_not, TOPOLOGY_FADE);
+        }
         if lerp <= 0.0 {
             return;
         }

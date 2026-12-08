@@ -1,0 +1,19 @@
+{
+  "format": "mapx-overrides/1",
+  "prefabs": [],
+  "stages": [
+    {
+      "set": {
+        "MinWorldSize": 0
+      },
+      "type": "GenerateRoadRing"
+    },
+    {
+      "set": {
+        "MinWorldSize": 0
+      },
+      "type": "GenerateRailRing"
+    }
+  ],
+  "statics": []
+}

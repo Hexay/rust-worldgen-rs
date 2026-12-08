@@ -54,6 +54,17 @@ pub struct Prefab {
     /// `CheckEnvironmentVolumes(Underground | TrainTunnels)` term. Empty is the common case and a
     /// constant pass; see [`super::gates::environment_volumes`].
     pub(crate) environment_volumes: Vec<crate::prefab::envvolume::PrefabVolume>,
+    /// The `HeightBlendOverlapsTopology` gate (27148878+). `None` where the caller has no
+    /// placement bake (the replay harness): the gate then passes, untested.
+    pub(crate) height_blend: Option<HeightBlend>,
+}
+
+/// `Prefab.HeightBlendOverlapsTopology(pos, rot, scale, mask)`'s inputs: the instance's mask and
+/// every height-writing `Monument` placement's blend cells.
+#[derive(Clone, Debug)]
+pub(crate) struct HeightBlend {
+    pub(crate) mask: i32,
+    pub(crate) placements: Vec<crate::prefab::terrainplacement::blend::BlendCells>,
 }
 
 /// Scene state a gate needs that is not in the eight maps.

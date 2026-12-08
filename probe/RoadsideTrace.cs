@@ -19,6 +19,8 @@ namespace MapExplorer.WorldProbe
     ///   dist     GetDistanceInfo (postfix): a, b = minDistanceSameType, minDistanceDifferentType bits
     ///   filters / anchors / placement / checks / water / volumes / envtype: a = verdict (0/1)
     ///   anchors' b is the anchored pos (the call rewrites it by ref)
+    ///   blend    HeightBlendOverlapsTopology, new on 27148878 between placement and checks:
+    ///            a = 1 means it overlaps, i.e. the candidate is REJECTED (inverted vs the others)
     ///
     /// Round boundaries are not marked: `cand`'s accepted count resets to 0 at each, which is enough.
     /// MAPX_ROADSIDE_TRACE=&lt;count&gt; caps rows per stage; output is roadside-&lt;order&gt;.json.
@@ -58,6 +60,7 @@ namespace MapExplorer.WorldProbe
             gates += PatchGate(harmony, typeof(Prefab), "ApplyTerrainFilters", "filters", null);
             gates += PatchGate(harmony, typeof(Prefab), "ApplyTerrainAnchors", "anchors", typeof(TerrainAnchorMode));
             gates += PatchGate(harmony, typeof(MonumentInfo), "CheckPlacement", "placement", null);
+            gates += PatchGate(harmony, typeof(Prefab), "HeightBlendOverlapsTopology", "blend", null);
             gates += PatchGate(harmony, typeof(Prefab), "ApplyTerrainChecks", "checks", null);
             gates += PatchGate(harmony, typeof(Prefab), "ApplyWaterChecks", "water", null);
             gates += PatchGate(harmony, typeof(Prefab), "ApplyEnvironmentVolumeChecks", "volumes", null);

@@ -52,6 +52,9 @@ const MAX_DEPTH: i32 = 100_000;
 const MIN_NODES: usize = 8;
 
 pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
+    if !ctx.inputs.config.powerlines {
+        return Ok(StageOut { paths: vec![("Powerline", Vec::new())], ..Default::default() });
+    }
     let res = (ctx.terrain.size as f32 / 7.5) as i32;
     let identity = costmap_terrain(ctx.terrain)?;
     let (sampler, normals) = sampler_pair(ctx.input, ctx.terrain, &identity);

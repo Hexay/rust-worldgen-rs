@@ -54,11 +54,6 @@ pub(crate) fn publish_streams() {
 }
 
 /// `TileCalculateAngleMap` for one row, `Trig::Burst`. Returns the first `x` it did not write.
-///
-/// The caller must have checked that every index THIS ROW touches — up to `row_above + res - 1` —
-/// stays below 2^24, so the `fidx` float round-trip in the scalar kernel is the identity and can be
-/// dropped here. That is a per-row bound: a map whose last rows cross 2^24 still runs every earlier
-/// row through here.
 #[target_feature(enable = "avx2")]
 pub(crate) unsafe fn angles_row(
     angle_row: &mut [f32],

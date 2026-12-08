@@ -39,6 +39,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
         // must stay bit-identical — `cost` prints the hash. See docs/perf/PERF-EROSION.md §18.
         freeze: Some(erosion::DEFAULT_FREEZE),
         keep: if standalone { erosion::Keep { delta: true, angle: false } } else { erosion::Keep::HEIGHT_ONLY },
+        backend: erosion::Backend::from_env(),
     });
 
     // `eroded.delta` is `None` unless `standalone` asked for it — see `Handoff::erosion_delta`.

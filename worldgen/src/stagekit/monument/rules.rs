@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::formats::json::{self, Value};
+use crate::runtime::inputs::Inputs;
 
 mod index;
 mod records;
@@ -86,12 +87,13 @@ const RULE_KEYS: [&str; 5] = [
 ];
 
 /// The full records for `names`, from the first `monuments.json` in the trace collection that has
-/// all of them *and* carries rules for at least one.
-/// `pin` is `Inputs::rules_pin` — see [`candidates`].
-pub(crate) fn read(trace: &Path, pin: Option<&Path>, names: &[String]) -> Result<HashMap<String, Arc<Value>>, String> {
+/// all of them *and* carries rules for at least one. The pin is `Inputs::rules_pin` — see
+/// [`candidates`]. Every reader here returns records with `inputs.overrides`' prefab rules applied.
+pub(crate) fn read(trace: &Path, inputs: &Inputs, names: &[String]) -> Result<HashMap<String, Arc<Value>>, String> {
+    let pin = inputs.rules_pin();
     let mut rejected = Vec::new();
     for candidate in candidates(trace, pin) {
-        let found = scan(&candidate, names)?;
+        let found = overridden(inputs, scan(&candidate, names)?);
         let missing: Vec<&str> =
             names.iter().filter(|n| !found.contains_key(*n)).map(String::as_str).collect();
         if !missing.is_empty() {
@@ -120,16 +122,24 @@ pub(crate) fn read(trace: &Path, pin: Option<&Path>, names: &[String]) -> Result
 /// `monumentInfo`, which a `MAPX_MONUMENT_RULES=0` capture still records.
 pub(crate) fn read_present(
     trace: &Path,
-    pin: Option<&Path>,
+    inputs: &Inputs,
     names: &[String],
 ) -> Result<HashMap<String, Arc<Value>>, String> {
-    for candidate in candidates(trace, pin) {
+    for candidate in candidates(trace, inputs.rules_pin()) {
         let found = scan(&candidate, names)?;
         if !found.is_empty() {
-            return Ok(found);
+            return Ok(overridden(inputs, found));
         }
     }
     Ok(HashMap::new())
+}
+
+/// The prefab rules, applied as the probe applies them to the asset every load reads.
+fn overridden(inputs: &Inputs, mut found: HashMap<String, Arc<Value>>) -> HashMap<String, Arc<Value>> {
+    if !inputs.overrides.prefabs.is_empty() {
+        found.values_mut().for_each(|record| inputs.overrides.patch_record(Arc::make_mut(record)));
+    }
+    found
 }
 
 /// Every record in one autospawn folder, in file order — which is `Prefab.Load` order, and so the
@@ -138,11 +148,11 @@ pub(crate) fn read_present(
 /// The dump spells the folder with Windows separators
 /// (`assets\bundled\prefabs\autospawn\monument\offshore`); the match is on the normalised tail, so a
 /// caller passes it as a stage's `ResourceFolder` does — `monument/offshore`.
-pub(crate) fn read_folder(trace: &Path, pin: Option<&Path>, folder: &str) -> Result<Vec<Value>, String> {
+fn read_folder(trace: &Path, inputs: &Inputs, folder: &str) -> Result<Vec<Value>, String> {
     let wanted = folder.replace('\\', "/").trim_matches('/').to_lowercase();
     let mut rejected = Vec::new();
-    for candidate in candidates(trace, pin) {
-        let found = scan_folder(&candidate, &wanted)?;
+    for candidate in candidates(trace, inputs.rules_pin()) {
+        let mut found = scan_folder(&candidate, &wanted)?;
         if found.is_empty() {
             rejected.push(format!("{}: no record in {wanted}", candidate.display()));
             continue;
@@ -151,6 +161,7 @@ pub(crate) fn read_folder(trace: &Path, pin: Option<&Path>, folder: &str) -> Res
             rejected.push(format!("{}: rule arrays all empty", candidate.display()));
             continue;
         }
+        found.iter_mut().for_each(|record| inputs.overrides.patch_record(record));
         return Ok(found);
     }
     Err(format!(
@@ -158,6 +169,18 @@ pub(crate) fn read_folder(trace: &Path, pin: Option<&Path>, folder: &str) -> Res
         trace.display(),
         rejected.join("\n    ")
     ))
+}
+
+/// [`read_folder`] through `Prefab.Load`'s `WorldConfig` filter: the records `FindPrefabNames`
+/// keeps, still in file order. Filtered before the shuffle, as the game does, so the stage re-rolls
+/// among what is left.
+pub(crate) fn read_allowed(trace: &Path, inputs: &Inputs, folder: &str) -> Result<Vec<Value>, String> {
+    let config = &inputs.config;
+    let mut records = read_folder(trace, inputs, folder)?;
+    if config.filters_prefabs() {
+        records.retain(|record| config.allows(folder, record.get("name").and_then(Value::string).unwrap_or_default()));
+    }
+    Ok(records)
 }
 
 fn has_rules(entry: &Value) -> bool {

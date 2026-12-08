@@ -23,7 +23,7 @@
 //! `ProcessProceduralObjects` runs the `AddToHeightMap` each chunk carries — which is why this
 //! returns objects through [`StageOut::procedural`] rather than a height map.
 //!
-//! # The two stages differ in four flags and nothing else
+//! # The two stages differ in five flags and nothing else
 //!
 //! | | roads | rails |
 //! |---|---|---|
@@ -31,6 +31,7 @@
 //! | `snapToTerrain` | `true` | `false` |
 //! | `snapStart` | `!Circular` | `!Circular && !Start` |
 //! | `snapEnd` | `!Circular` | `!Circular && !End` |
+//! | `pivotAligned` (27148878) | `false` | `true` |
 //!
 //! `GenerateRailMeshes` also builds a `TrainTrackSpline`, which is runtime routing state and reaches
 //! no layer.
@@ -118,8 +119,8 @@ fn run(ctx: &StageCtx, class: &str, field: &str, kind: &str) -> Result<StageOut,
             snap_start,
             snap_end,
             // Both stages pass `scaleWidthWithLength: false` and no vertex rounding; only
-            // `GenerateRiverMeshes` sets either.
-            crate::stagekit::path::mesh::Options::default(),
+            // `GenerateRiverMeshes` sets either. Rails alone pass `pivotAligned: true`.
+            crate::stagekit::path::mesh::Options { pivot_aligned: !roads, ..Default::default() },
             &noise,
         ) {
             chunks += 1;

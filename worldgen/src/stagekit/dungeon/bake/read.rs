@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::{Anchor, ChildMonument, Connect, Library, Parts};
+use super::{Anchor, BakedBlocker, ChildMonument, Connect, Library, Parts};
 use crate::formats::bake::fields;
 use crate::formats::json::{self, Value};
 use crate::unity::matrix::Matrix4x4;
@@ -90,6 +90,7 @@ impl Library {
         let mut anchors: HashMap<String, Vec<Anchor>> = HashMap::new();
         let mut connects: HashMap<String, Vec<Connect>> = HashMap::new();
         let mut monuments: HashMap<String, Vec<ChildMonument>> = HashMap::new();
+        let mut blockers: HashMap<String, Vec<BakedBlocker>> = HashMap::new();
         let text = std::fs::read_to_string(connects_path)
             .map_err(|e| format!("{}: {e}", connects_path.display()))?;
         let root = json::parse(&text).map_err(|e| format!("{}: {e}", connects_path.display()))?;
@@ -115,6 +116,15 @@ impl Library {
                 });
             }
             monuments.insert(name.clone(), children);
+            let mut here_blockers = Vec::new();
+            for entry in prefab.get("blockers").map(Value::array).unwrap_or_default() {
+                here_blockers.push(BakedBlocker {
+                    center: fields::vec3(entry.get("center")),
+                    size: fields::vec3(entry.get("size")),
+                    chain: crate::formats::bake::height_maps::read_chain(entry),
+                });
+            }
+            blockers.insert(name.clone(), here_blockers);
             let mut list = Vec::new();
             for entry in prefab.get("connects").map(Value::array).unwrap_or_default() {
                 list.push(Connect {
@@ -124,6 +134,7 @@ impl Library {
                     anchor: entry.get("anchor").and_then(Value::i64).map(|a| a as usize),
                     base_anchor: entry.get("baseAnchor").and_then(Value::i64).map(|a| a as usize),
                     monument: entry.get("monument").and_then(Value::i64).map(|a| a as usize),
+                    chain: crate::formats::bake::height_maps::read_chain(entry),
                 });
             }
             connects.insert(name, list);
@@ -136,7 +147,13 @@ impl Library {
                 connects_path.display()
             ));
         }
-        Ok(Library { parts, anchors, connects, monuments })
+        let has_blockers = root
+            .get("prefabs")
+            .map(Value::array)
+            .unwrap_or_default()
+            .iter()
+            .any(|p| p.get("blockers").is_some());
+        Ok(Library { parts, anchors, connects, monuments, blockers, has_blockers })
     }
 }
 

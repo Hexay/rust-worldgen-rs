@@ -8,10 +8,11 @@ namespace MapExplorer.WorldProbe
     /// <summary>
     /// Entry point. HarmonyLoader instantiates the single IHarmonyModHooks implementation in the
     /// assembly and calls OnLoaded, which happens before asset warmup and therefore before
-    /// worldgen — verified against the server log.
+    /// worldgen — verified against talos-server.log.
     ///
     /// This mod only observes and writes files. It opens no sockets and changes no generation
-    /// behaviour; a trace that perturbed the world it measured would be worthless.
+    /// behaviour; a trace that perturbed the world it measured would be worthless. The one
+    /// exception is opt-in and self-labelling: MAPX_OVERRIDES (see Overrides).
     /// </summary>
     public sealed class WorldProbe : IHarmonyModHooks
     {

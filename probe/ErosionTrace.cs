@@ -1,28 +1,36 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using Unity.Collections;
 using Unity.Jobs;
 using Unity.Mathematics;
+using static MapExplorer.WorldProbe.ILAnchors;
 
 namespace MapExplorer.WorldProbe
 {
     /// <summary>
-    /// Per-iteration ground truth for GenerateErosion's 512-iteration loop.
-    ///
-    /// A stage-level snapshot only says "the port's output is wrong"; this says which iteration it
-    /// first went wrong in, which turns an FMA/rounding hunt from guesswork into a lookup. See
-    /// PORT-SPEC §8.
+    /// Per-iteration ground truth for GenerateErosion's 512-iteration loop: which iteration a port
+    /// first went wrong in. See PORT-SPEC §8.
     ///
     /// Opt-in via MAPX_EROSION_TRACE:
-    ///   hash            per-iteration FNV-1a of all six state arrays (512 lines, ~60 KB)
-    ///   dump=N[,M-P]    the whole height/water/angle arrays for those iterations (res^2 * 4 each)
+    ///   hash            per-iteration FNV-1a of the state arrays (512 lines, ~60 KB)
+    ///   dump=N[,M-P]    the whole height/water/flux arrays for those iterations (res^2 * 4 each)
     ///
     /// The loop schedules 512 iterations of jobs without completing any of them, so a checkpoint
-    /// has to Complete() the chain mid-loop. That forces execution earlier than the game would but
-    /// changes no arithmetic: the handles form one linear dependency chain.
+    /// Complete()s the chain mid-loop: earlier execution, same arithmetic (one linear chain).
+    ///
+    /// <b>27148878 restructured the loop</b> (research/2026-12-08-port-27148878/erosion.md §1, §4):
+    /// water fill and evaporation fold into the flux/erosion jobs, the angle map is gone (inlined
+    /// into ErosionAndDepositionJob), flux is four float arrays, and height and sediment are
+    /// double-buffered with swaps at the end of the body. So:
+    /// - The checkpoint sits after the swaps, where the height/sediment locals hold the
+    ///   iteration's output; the handle is the one TransportSedimentJob (last schedule) returns.
+    /// - Flux is hashed and dumped re-interleaved as the old [L,R,T,B] float4 layout
+    ///   (Left = x, Right = y, Top = z, Bottom = w), so it stays comparable with old hashes.
+    /// - The angle column of iterations.txt is a literal `-`: there is no array to hash. A reader
+    ///   that requires six hex hashes per line must accept it (oracle/verify.rs::iterations).
+    ///   No angle dump is written.
     /// </summary>
     internal static class ErosionTrace
     {
@@ -70,7 +78,7 @@ namespace MapExplorer.WorldProbe
             if (!Enabled) return;
 
             var target = AccessTools.Method(typeof(GenerateErosion), "GridErosion");
-            if (target == null) { Trace.Warn("erosion trace: GenerateErosion.GridErosion not found"); return; }
+            if (target == null) { Trace.Warn("erosion trace: GenerateErosion.GridErosion not found — NO erosion/iterations.txt"); return; }
 
             try
             {
@@ -85,133 +93,77 @@ namespace MapExplorer.WorldProbe
         }
 
         /// <summary>
-        /// Injects <see cref="Checkpoint"/> at the end of each loop iteration.
-        ///
-        /// Both anchors are semantic rather than positional, so the patch survives the stage being
-        /// recompiled: the height array is whichever local is stored into
-        /// PrepareMapJob.HeightMapAsFloat, and the end of an iteration is the dependsOn store that
-        /// follows the last job scheduled in the loop body (EvaporationJob).
+        /// Injects <see cref="Checkpoint"/> after the last buffer-swap store of each iteration: the
+        /// last store, before the loop's back-edge, into any of the four double-buffered locals
+        /// (both heights, both sediments) following the TransportSedimentJob schedule.
         /// </summary>
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
         {
             var code = new List<CodeInstruction>(instructions);
 
-            // Every state array the loop carries, in the order Checkpoint takes them. Hashing all
-            // six is what lets a divergence name the pass that caused it: height alone cannot
-            // distinguish "the flux was already wrong" from "erosion applied it wrong".
+            // In Checkpoint's argument order.
             var loads = new[]
             {
-                LoadOfLocalStoredInto(code, "PrepareMapJob", "HeightMapAsFloat"),
-                LoadOfLocalStoredInto(code, "RefillOceanJob", "WaterMap"),
-                LoadOfLocalStoredInto(code, "ErosionAndDepositionJob", "SedimentMap"),
-                LoadOfLocalStoredInto(code, "AdjustWaterHeightByFluxJob", "VelocityMap"),
-                LoadOfLocalStoredInto(code, "CalculateOutputFluxJob", "FluxMap"),
-                LoadOfLocalStoredInto(code, "TileCalculateAngleMap", "AngleMap"),
+                LoadStoredInto(code, "PrepareMapJob", "HeightMapAsFloat", false),
+                LoadStoredInto(code, "RefillOceanJob", "WaterMap", false),
+                LoadStoredInto(code, "ErosionAndDepositionJob", "SedimentMap", false),
+                LoadStoredInto(code, "AdjustWaterHeightByFluxJob", "VelocityMap", false),
+                LoadStoredInto(code, "CalculateOutputFluxJob", "FluxLeft", false),
+                LoadStoredInto(code, "CalculateOutputFluxJob", "FluxRight", false),
+                LoadStoredInto(code, "CalculateOutputFluxJob", "FluxTop", false),
+                LoadStoredInto(code, "CalculateOutputFluxJob", "FluxBottom", false),
             };
-            var anchor = ScheduleOf(code, "EvaporationJob");
-            if (Array.IndexOf(loads, null) >= 0 || anchor < 0)
+            var swapped = new HashSet<int>
             {
-                Trace.Warn("erosion trace: anchors not found (missing load " +
-                           Array.IndexOf(loads, null) + ", evaporation schedule " + anchor +
-                           ") — running unpatched");
+                LocalIndex(loads[0] ?? new CodeInstruction(OpCodes.Nop)),
+                LocalIndex(loads[2] ?? new CodeInstruction(OpCodes.Nop)),
+                LocalIndex(LoadStoredInto(code, "ErosionAndDepositionJob", "TerrainHeightMapDstFloat", false) ?? new CodeInstruction(OpCodes.Nop)),
+                LocalIndex(LoadStoredInto(code, "TransportSedimentJob", "SedimentMap", false) ?? new CodeInstruction(OpCodes.Nop)),
+            };
+            var transport = ScheduleOf(code, "TransportSedimentJob");
+            var handleStore = transport < 0 ? -1 : NextStore(code, transport, 4);
+            var backEdge = handleStore < 0 ? -1 : NextBackEdge(code, handleStore);
+            var lastSwap = -1;
+            for (var i = handleStore + 1; handleStore >= 0 && i < backEdge; i++)
+                if (IsStore(code[i]) && swapped.Contains(LocalIndex(code[i]))) lastSwap = i;
+
+            if (Array.IndexOf(loads, null) >= 0 || swapped.Contains(-1) || swapped.Count != 4 || lastSwap < 0)
+            {
+                Trace.Warn("erosion trace: anchors not found (missing load " + Array.IndexOf(loads, null) +
+                           ", swap locals " + swapped.Count + (swapped.Contains(-1) ? " incl. unresolved" : "") +
+                           ", transport schedule " + transport + ", handle store " + handleStore + ", back-edge " + backEdge +
+                           ", last swap " + lastSwap + ") — running unpatched, NO erosion/iterations.txt");
                 return code;
             }
 
-            // The dependsOn store right after the schedule call; the checkpoint needs that handle.
-            var store = -1;
-            for (var i = anchor; i < code.Count && i < anchor + 4; i++)
-                if (code[i].opcode == OpCodes.Stloc || code[i].opcode == OpCodes.Stloc_S ||
-                    code[i].opcode.Name.StartsWith("stloc.", StringComparison.Ordinal)) { store = i; break; }
-
-            if (store < 0)
-            {
-                Trace.Warn("erosion trace: no dependsOn store after EvaporationJob — running unpatched");
-                return code;
-            }
-
-            var handleLocal = LocalIndex(code[store]);
-            var handleLoad = LoadOfLocal(code, handleLocal);
-            if (handleLoad == null)
-            {
-                Trace.Warn("erosion trace: no load of the dependsOn local — running unpatched");
-                return code;
-            }
-
-            // Existing load instructions are cloned rather than synthesised: it keeps whatever
-            // short/long ldloc form the method already uses, which the emitter is guaranteed to
-            // accept.
-            var injected = new List<CodeInstruction> { handleLoad };
+            var injected = new List<CodeInstruction> { LoadOf(code[handleStore]) };
             injected.AddRange(loads);
-            injected.Add(new CodeInstruction(OpCodes.Call,
-                AccessTools.Method(typeof(ErosionTrace), nameof(Checkpoint))));
-            code.InsertRange(store + 1, injected);
+            injected.Add(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(ErosionTrace), nameof(Checkpoint))));
+            code.InsertRange(lastSwap + 1, injected);
 
-            Trace.Log("erosion trace: checkpoint injected after local " + handleLocal);
+            Trace.Log("erosion trace: checkpoint injected after the buffer swaps (handle local " +
+                      LocalIndex(code[handleStore]) + ")");
             return code;
         }
 
-        /// <summary>A clone of the ldloc feeding a stfld of the named job field.</summary>
-        private static CodeInstruction LoadOfLocalStoredInto(List<CodeInstruction> code, string jobType, string field)
+        private static int NextStore(List<CodeInstruction> code, int from, int within)
         {
-            for (var i = 1; i < code.Count; i++)
-            {
-                if (code[i].opcode != OpCodes.Stfld) continue;
-                var target = code[i].operand as FieldInfo;
-                if (target == null || target.Name != field) continue;
-                if (target.DeclaringType == null || target.DeclaringType.Name != jobType) continue;
-                if (LocalIndex(code[i - 1]) >= 0) return CloneLoad(code[i - 1]);
-            }
-            return null;
-        }
-
-        private static CodeInstruction LoadOfLocal(List<CodeInstruction> code, int local)
-        {
-            if (local < 0) return null;
-            foreach (var instruction in code)
-            {
-                var name = instruction.opcode.Name ?? "";
-                if (!name.StartsWith("ldloc", StringComparison.Ordinal)) continue;
-                if (name.StartsWith("ldloca", StringComparison.Ordinal)) continue;
-                if (LocalIndex(instruction) == local) return CloneLoad(instruction);
-            }
-            return null;
-        }
-
-        private static CodeInstruction CloneLoad(CodeInstruction load) =>
-            new CodeInstruction(load.opcode, load.operand);
-
-        /// <summary>Index of the Schedule/ScheduleByRef call generic over the named job type.</summary>
-        private static int ScheduleOf(List<CodeInstruction> code, string jobType)
-        {
-            for (var i = 0; i < code.Count; i++)
-            {
-                var method = code[i].operand as MethodInfo;
-                if (method == null || !method.IsGenericMethod) continue;
-                if (!method.Name.StartsWith("Schedule", StringComparison.Ordinal)) continue;
-                foreach (var argument in method.GetGenericArguments())
-                    if (argument.Name == jobType) return i;
-            }
+            for (var i = from + 1; i < code.Count && i <= from + within; i++)
+                if (IsStore(code[i])) return i;
             return -1;
         }
 
-        private static int LocalIndex(CodeInstruction instruction)
+        /// <summary>The `blt` closing the 512-iteration for loop: the first conditional branch after `from`.</summary>
+        private static int NextBackEdge(List<CodeInstruction> code, int from)
         {
-            var name = instruction.opcode.Name ?? "";
-            if (name.StartsWith("ldloc.", StringComparison.Ordinal) ||
-                name.StartsWith("stloc.", StringComparison.Ordinal))
-            {
-                var suffix = name.Substring(6);
-                if (int.TryParse(suffix, out var inline)) return inline;
-            }
-            if (instruction.operand is LocalBuilder builder) return builder.LocalIndex;
-            if (instruction.operand is int index) return index;
-            if (instruction.operand is byte small) return small;
+            for (var i = from + 1; i < code.Count; i++)
+                if (code[i].opcode == OpCodes.Blt || code[i].opcode == OpCodes.Blt_S) return i;
             return -1;
         }
 
         /// <summary>
         /// Called at the end of every loop iteration. Completing the handle here is what makes the
-        /// height array safe to read — without it the jobs have only been scheduled.
+        /// arrays safe to read — without it the jobs have only been scheduled.
         /// </summary>
         internal static void Checkpoint(
             JobHandle dependsOn,
@@ -219,14 +171,16 @@ namespace MapExplorer.WorldProbe
             NativeArray<float> water,
             NativeArray<float> sediment,
             NativeArray<float2> velocity,
-            NativeArray<float4> flux,
-            NativeArray<float> angle)
+            NativeArray<float> fluxLeft,
+            NativeArray<float> fluxRight,
+            NativeArray<float> fluxTop,
+            NativeArray<float> fluxBottom)
         {
             var iteration = _iteration++;
             try
             {
-                // Completing a copy still completes the underlying jobs.
                 dependsOn.Complete();
+                var flux = new[] { fluxLeft, fluxRight, fluxTop, fluxBottom };
 
                 if (_hash)
                     Hashes.Add(string.Join(" ", new[]
@@ -236,17 +190,16 @@ namespace MapExplorer.WorldProbe
                         Fnv1a(water).ToString("x16"),
                         Fnv1a(sediment).ToString("x16"),
                         Fnv1a(velocity.Reinterpret<float>(8)).ToString("x16"),
-                        Fnv1a(flux.Reinterpret<float>(16)).ToString("x16"),
-                        Fnv1a(angle).ToString("x16"),
+                        Fnv1aInterleaved(flux).ToString("x16"),
+                        "-",
                     }));
 
                 if (_dump != null && _dump.Contains(iteration))
                 {
                     var suffix = "-" + iteration.ToString("D3") + ".bin";
-                    Trace.WriteBytes("erosion/height" + suffix, ToBytes(height));
-                    Trace.WriteBytes("erosion/water" + suffix, ToBytes(water));
-                    Trace.WriteBytes("erosion/angle" + suffix, ToBytes(angle));
-                    Trace.WriteBytes("erosion/flux" + suffix, ToBytes(flux.Reinterpret<float>(16)));
+                    Trace.WriteBytes("erosion/height" + suffix, ToBytes(new[] { height }));
+                    Trace.WriteBytes("erosion/water" + suffix, ToBytes(new[] { water }));
+                    Trace.WriteBytes("erosion/flux" + suffix, ToBytes(flux));
                 }
             }
             catch (Exception ex)
@@ -260,6 +213,11 @@ namespace MapExplorer.WorldProbe
             if (!Enabled) return;
             try
             {
+                if (Hashes.Count == 0 && _iteration == 0)
+                {
+                    Trace.Warn("erosion trace: GridErosion ran but no checkpoint fired — NO erosion/iterations.txt");
+                    return;
+                }
                 Trace.WriteBytes("erosion/iterations.txt",
                     System.Text.Encoding.UTF8.GetBytes(string.Join("\n", Hashes.ToArray()) + "\n"));
                 Trace.Log("erosion trace: " + Hashes.Count + " iterations hashed");
@@ -272,26 +230,32 @@ namespace MapExplorer.WorldProbe
 
         /// <summary>
         /// FNV-1a over raw bits, a 32-bit word at a time: two arrays hash alike only if every bit
-        /// agrees. Word-at-a-time rather than byte-at-a-time because this runs 512 times over the
-        /// whole map — per-byte costs minutes at size 4500, and both sides mix identically either
-        /// way. math.asuint avoids allocating per float.
+        /// agrees. math.asuint avoids allocating per float.
         /// </summary>
-        private static ulong Fnv1a(NativeArray<float> values)
+        private static ulong Fnv1a(NativeArray<float> values) => Fnv1aInterleaved(new[] { values });
+
+        /// <summary>Hashes `arrays` as if interleaved cell by cell: [a0[0], a1[0], …, a0[1], …].</summary>
+        private static ulong Fnv1aInterleaved(NativeArray<float>[] arrays)
         {
             var hash = 14695981039346656037UL;
-            for (var i = 0; i < values.Length; i++)
+            for (var i = 0; i < arrays[0].Length; i++)
             {
-                hash ^= math.asuint(values[i]);
-                hash *= 1099511628211UL;
+                foreach (var array in arrays)
+                {
+                    hash ^= math.asuint(array[i]);
+                    hash *= 1099511628211UL;
+                }
             }
             return hash;
         }
 
-        private static byte[] ToBytes(NativeArray<float> values)
+        private static byte[] ToBytes(NativeArray<float>[] arrays)
         {
-            var bytes = new byte[values.Length * 4];
-            for (var i = 0; i < values.Length; i++)
-                Buffer.BlockCopy(BitConverter.GetBytes(values[i]), 0, bytes, i * 4, 4);
+            var width = arrays.Length;
+            var bytes = new byte[arrays[0].Length * 4 * width];
+            for (var i = 0; i < arrays[0].Length; i++)
+                for (var a = 0; a < width; a++)
+                    Buffer.BlockCopy(BitConverter.GetBytes(arrays[a][i]), 0, bytes, (i * width + a) * 4, 4);
             return bytes;
         }
     }

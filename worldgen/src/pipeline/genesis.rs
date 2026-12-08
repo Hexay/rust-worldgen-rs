@@ -46,7 +46,7 @@ pub(crate) fn world(size: u32, position_y: f32) -> Context {
 /// stage fails with its own message naming the file — those failures are `generate`'s report.
 ///
 /// `world.json` needs only `seed`: [`crate::stages::base_layers`]'s reader derives the axis angles
-/// from it and falls back to `WorldConfig::default()` for every percentage. `biomeAxisAngle` is
+/// from it; the percentages are `Inputs::config`, never read from here. `biomeAxisAngle` is
 /// deliberately NOT written — the reader cross-checks it against `seed::axis_angles` when present,
 /// and writing a value derived from the same function would turn that check into a tautology.
 ///
@@ -57,11 +57,8 @@ pub(crate) fn world(size: u32, position_y: f32) -> Context {
 /// lookup fails, which is a legitimate way to run: it reports the rules dependency instead of
 /// satisfying it.
 pub(crate) fn work_dir(seed: u32, size: u32, schedule: &Path, rules: Option<&Path>) -> Result<PathBuf, String> {
-    let name = format!("mapx-generate-{size}-{seed}");
-    let work = match rules.and_then(Path::parent) {
-        Some(collection) => collection.join(&name),
-        None => std::env::temp_dir().join(&name),
-    };
+    let work = work_path(seed, size, rules);
+    let name = work.file_name().unwrap_or_default().to_string_lossy().into_owned();
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let world = work.join("world.json");
     // `salt` is 1 on every capture in the corpus and the dungeon stages refuse without it. A literal
@@ -77,4 +74,13 @@ pub(crate) fn work_dir(seed: u32, size: u32, schedule: &Path, rules: Option<&Pat
     let text = format!("{{\n  \"seed\": {seed},\n  \"size\": {size},\n  \"salt\": 1{procgen}\n}}\n");
     std::fs::write(&world, text).map_err(|e| format!("{}: {e}", world.display()))?;
     Ok(work)
+}
+
+/// Where [`work_dir`] puts `(seed, size)`'s directory.
+pub(crate) fn work_path(seed: u32, size: u32, rules: Option<&Path>) -> PathBuf {
+    let name = format!("mapx-generate-{size}-{seed}");
+    match rules.and_then(Path::parent) {
+        Some(collection) => collection.join(&name),
+        None => std::env::temp_dir().join(&name),
+    }
 }

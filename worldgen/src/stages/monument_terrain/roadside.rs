@@ -15,19 +15,20 @@
 //!
 //! # What is refused rather than guessed
 //!
-//! - A `tunnel-entrance` folder, because `Process` gates those on `World.Config.BelowGroundRails`
-//!   and the port does not read that flag. Skipping the folder and loading it are both wrong half
-//!   the time, and either way the RNG stream moves.
-//! - A non-empty `Monuments` array, the `GameObjectRef[]` path beside `ResourceFolder`. It shuffles
-//!   and appends into the same list, so ignoring it would shift every later draw.
+//! A non-empty `Monuments` array, the `GameObjectRef[]` path beside `ResourceFolder`. It shuffles
+//! and appends into the same list, so ignoring it would shift every later draw. It is empty in every
+//! corpus instance, which is why it is a stop and not a branch: an untested branch that silently
+//! runs is worse than one that says it is untested.
 //!
-//! Both are empty in every corpus instance, which is why they are stops and not branches: an
-//! untested branch that silently runs is worse than one that says it is untested.
+//! A `tunnel-entrance` folder is skipped while `World.Config.BelowGroundRails` is off, as `Process`
+//! does; no corpus instance of this stage names one.
 
 use crate::formats::json::Value;
 use crate::stagekit::monument::roadside::{self, Group, RoadMode};
 use crate::stagekit::StageCtx;
 use crate::unity::Vec3;
+
+const RIVER: i32 = 16384;
 
 /// What the stage claims, plus the roads it rewrote.
 pub(crate) struct Selected {
@@ -44,27 +45,27 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<Selected, String> {
         return Ok(Selected { added: Vec::new(), roads: None });
     }
     let folders = crate::stagekit::monument::stage::folders(ctx.fields);
-    if let Some(folder) = folders.iter().find(|f| f.contains("tunnel-entrance")) {
-        return Err(format!(
-            "{folder:?} is a tunnel-entrance folder, which Process loads only when \
-             World.Config.BelowGroundRails is set — the port does not read that flag, and both \
-             answers move the RNG stream"
-        ));
-    }
     if !ctx.fields.get("Monuments").map(Value::array).unwrap_or_default().is_empty() {
         return Err("the Monuments GameObjectRef[] path is not ported — it shuffles into the same \
                     list as the folder load, so every later draw depends on it"
             .to_string());
     }
 
+    let config = &ctx.inputs.config;
     let by_folder: Vec<Vec<crate::prefab::monument::MonumentPrefab>> = folders
         .iter()
         .map(|folder| {
-            let records = crate::stagekit::monument::rules::read_folder(ctx.trace, ctx.inputs.rules_pin(),folder)?;
+            // `Process` skips the folder outright, before `Prefab.Load`.
+            if folder.contains("tunnel-entrance") && !config.below_ground_rails {
+                return Ok(Vec::new());
+            }
+            let records = crate::stagekit::monument::rules::read_allowed(ctx.trace, ctx.inputs, folder)?;
             records.iter().map(crate::prefab::monument::one).collect::<Result<Vec<_>, String>>()
         })
         .collect::<Result<_, String>>()?;
-    let loaded = crate::stagekit::monument::stage::load(ctx.fields, ctx.seed, ctx.terrain.size, by_folder)?;
+    let mut loaded = crate::stagekit::monument::stage::load(ctx.fields, ctx.seed, ctx.terrain.size, by_folder)?;
+    // `PlaceMonumentsRoadside` hard-codes River rather than reading a field.
+    super::height_blend::attach(ctx, &mut loaded, RIVER)?;
 
     let mode = RoadMode::from_field(ctx.fields.get("RoadType"))?;
     let roads = ctx.paths_of("Road")?;
@@ -247,7 +248,7 @@ fn links(
     let mut names: Vec<String> = placed.names.clone();
     names.sort();
     names.dedup();
-    let records = crate::stagekit::monument::rules::read(ctx.trace, ctx.inputs.rules_pin(),&names)?;
+    let records = crate::stagekit::monument::rules::read(ctx.trace, ctx.inputs, &names)?;
     placed
         .names
         .iter()
@@ -255,9 +256,15 @@ fn links(
             let record = records.get(name).ok_or_else(|| {
                 format!("{name} is placed but carries no record in the monument rules")
             })?;
+            // Refused rather than defaulted: a scene-swept record from a probe older than the
+            // `monumentInfo` sweep carries neither flag.
+            let flag = |field: &str| match record.path(&format!("monumentInfo.{field}")) {
+                Some(Value::Bool(flag)) => Ok(*flag),
+                _ => Err(format!("{name}'s monument record carries no monumentInfo.{field}")),
+            };
             Ok(crate::stagekit::monument::distanceinfo::Link {
-                has: record.path("monumentInfo.HasDungeonLink") == Some(&Value::Bool(true)),
-                wants: record.path("monumentInfo.WantsDungeonLink") == Some(&Value::Bool(true)),
+                has: flag("HasDungeonLink")?,
+                wants: flag("WantsDungeonLink")?,
             })
         })
         .collect()

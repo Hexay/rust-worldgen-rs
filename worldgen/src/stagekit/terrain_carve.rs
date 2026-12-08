@@ -103,6 +103,35 @@ pub(crate) fn adjust_terrain_height(
     noise: &dyn Fn(f32) -> f32,
     slerp: slerp::Model,
 ) {
+    carve(map, par, list, intensity, fade, scale_width_with_length, noise, slerp, false);
+}
+
+/// `AdjustTerrainHeight(…, scaleWidthWithLength: false, raiseOnly: true)` (build 27148878+):
+/// `RaiseHeight` in place of `SetHeight` — see [`HeightMap::store_raise`].
+pub(crate) fn raise_terrain_height(
+    map: &mut HeightMap,
+    par: &Par,
+    list: &PathList,
+    intensity: &(dyn Fn(f32, f32) -> f32 + Sync),
+    fade: &(dyn Fn(f32, f32) -> f32 + Sync),
+    noise: &dyn Fn(f32) -> f32,
+    slerp: slerp::Model,
+) {
+    carve(map, par, list, intensity, fade, false, noise, slerp, true);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn carve(
+    map: &mut HeightMap,
+    par: &Par,
+    list: &PathList,
+    intensity: &(dyn Fn(f32, f32) -> f32 + Sync),
+    fade: &(dyn Fn(f32, f32) -> f32 + Sync),
+    scale_width_with_length: bool,
+    noise: &dyn Fn(f32) -> f32,
+    slerp: slerp::Model,
+    raise_only: bool,
+) {
     let steps = march(map.terrain, list, scale_width_with_length, noise, slerp);
     let (terrain, res, src) = (map.terrain, map.res, map.height());
     let (outer_padding, outer_fade) = (list.outer_padding as f64, list.outer_fade as f64);
@@ -144,7 +173,11 @@ pub(crate) fn adjust_terrain_height(
         });
     });
     for block in &blocks {
-        map.store(block);
+        if raise_only {
+            map.store_raise(block);
+        } else {
+            map.store(block);
+        }
     }
 }
 

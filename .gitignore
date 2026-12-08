@@ -16,18 +16,16 @@
 # Traces are probe output, regenerable with `task probe:collect`; tests read them via MAPX_TRACES.
 /traces/*
 /bakes/
-
-# Decompiled game code is Facepunch's and is never committed: `task decomp:snapshot` regenerates
-# snapshots/ from a server install, `task decomp:accept` copies it to the diff baseline.
-/snapshots/
-/snapshots-baseline/
+# Build-keyed schedule + rules extracted from traces (`task artefacts`); shipped separately.
+/artefacts/
+# `task map` output.
+/maps/
 
 # Full decompile cache for `task decomp:regime` — regenerable in ~30 s, keyed on assembly hash.
 /.decomp-cache/
 
-# Agent worktrees and private working notes
+# Agent worktrees
 /.claude/
-/claude_docs/
 
 # Python bytecode from scripts/
 __pycache__/

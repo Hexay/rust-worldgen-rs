@@ -191,7 +191,7 @@ pub(crate) fn run(ctx: &StageCtx) -> Result<StageOut, String> {
         filter_mode: placer::try_filter_mode(fields.get("FilterMode"))?,
     };
 
-    let decor = placer::Decor::load(ctx)?;
+    let Some(decor) = placer::Decor::load(ctx)? else { return Ok(crate::stagekit::unchanged(ctx)) };
     decor.print_header(ctx, format_args!("density {}, anchor {:?}", instance.object_density, instance.anchor_mode));
 
     let (footprints, mut context) = decor.footprints_and_boundary(ctx)?;

@@ -125,6 +125,7 @@ pub(crate) fn all() -> Vec<StageImpl> {
         // is not unexamined, it is a different piece of work: `crate::unity::physx` reads its mesh and
         // per-cell hit oracle. Do not confuse the two modules.
         StageImpl { class: "ProcessProceduralObjects", description: None, run: super::proc_objects::run },
+        StageImpl { class: "GenerateRailLift", description: None, run: super::rail::lift::run },
     ]
 }
 

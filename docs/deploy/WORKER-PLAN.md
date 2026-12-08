@@ -1,7 +1,10 @@
 # What stands between the port and a generation worker
 
-Written 2026-09-11/12 on `lane-worker`, against build 287 at 12345/1000. The port now targets
-25675327; the rules and architecture below carry over, the numbers are 287's.
+Written 2026-09-11/12 on `lane-worker`, against build 287 at 12345/1000. Current target:
+[TARGET-BUILD](../status/TARGET-BUILD.md); the rules and architecture below carry over, the numbers
+are 287's. Measurement
+tables, derivations and retracted figures:
+[WORKER-PLAN-evidence](../../claude_docs/research/2026-10-03-doc-trims/WORKER-PLAN-evidence.md).
 
 The port is not short of arithmetic. It is short of a way to run without a capture, and that is
 several separate gaps, not one.
@@ -42,7 +45,7 @@ schedule — not per-seed data (§2, §4).
 | `procgenNodes` | yes | `StageOut::procgen` carries the `PathFinder.Node` chains (`road_ring`, `road_layout`) |
 | `monuments.json` | artefact | per-prefab rules are static per build; `MAPX_MONUMENT_RULES` |
 | `assetrules.json` | artefact | as above, `MAPX_ASSET_RULES` |
-| `stages.jsonl` | artefact | the sequence is per `(build, size)`; orders are not needed (§2a) |
+| `stages.jsonl` | artefact | the sequence is per build, every size alike; orders are not needed (§2a) |
 | `landmarks.json` | derived | terrain half from the port's own selection; monument list from its own spawns |
 | `env_volumes.json` | bake | `prefabbake` volume library composed onto placements (§3a) |
 | `dungeon.json` | bake | `prefabbake --write-dungeon`/`--write-base`, entrances from spawns (§7) |
@@ -95,7 +98,7 @@ tripwire for the next build, not the next seed. A rules capture must carry `dung
 (`"dungeonWalk": true`); captures older than `AssetRuleSweep.DungeonComponents` do not.
 
 B — read the bundles. `tools/assetrulesbake`, following `tools/placementbake`: a standalone crate
-with a path to `tools/rustmap-assets`, emitting an artefact. The coupling
+with a machine-local path to `viewer/crates/rustmap-assets`, emitting an artefact. The coupling
 between producer and port is the artefact, never the crate — worldgen has no dependencies and must
 not acquire one. B is validated by diffing it against A, which is the reason to do A first even if B
 is the destination.
@@ -154,10 +157,11 @@ On the port side:
 1. Point the 4500 walk at `-connect` (done) and correct PERF-CHAIN's 4500 section (still owed).
 2. Done: a second-seed rules capture at 4500 (`traces/rules-4242-4500`).
 3. Done: `worldgen generate` (`c401d11`).
-4. Ship the rules artefact properly — build-keyed directory, loud failure on an unknown prefab. Today
-   `--rules` points at a rules trace.
-5. Ship the stage sequence as a per-`(build, size)` artefact (§2a). Today `--schedule` reads a
-   trace's `stages.jsonl`, so `generate` runs only at sizes with a schedule on disk.
+4. Done (2026-10-26): rules ship as `artefacts/<build>/rules/`, a mirror of the build's asset-state
+   dumps — [QUICKSTART](../guides/QUICKSTART.md) "Artefacts". Route B still owed to shrink it.
+5. Done (2026-10-26): the sequence turned out to be per build, not per `(build, size)` — identical
+   at all six captured sizes — so one `artefacts/<build>/schedule/` serves every size
+   ([QUICKSTART](../guides/QUICKSTART.md) "Sizes").
 6. Monument path connectors: the `TerrainPathConnect` library is baked (§7c). Composing a world
    position carries the 1–2 ulp caveat of PORT-STATUS §D.1.
 7. Produce `env_volumes` rather than read it: done via the §3a library, still short.
@@ -170,8 +174,9 @@ On the port side:
 ## 5. Build target and known gaps
 
 - Build target. Decided 2026-09-11: build the worker against 287, where verification was strongest,
-  and treat retargeting as a separate lockstep pass. Superseded — the port now targets 25675327.
-  A worker's maps match a live server only while its build matches.
+  and treat retargeting as a separate pass. Superseded — see
+  [TARGET-BUILD](../status/TARGET-BUILD.md). A worker's maps match a live server only while its
+  build matches.
 - Prefab spawns are unscored by the layer board. The 09-11 lighthouse over-placement had exact
   terrain layers and a passing `verify.ps1`; only the spawn dump caught it. `chain --truth`'s
   `BYTE-IDENTICAL` is conditional on what it borrowed — read the borrowed line.

@@ -1,19 +1,16 @@
 <#
 .SYNOPSIS
-Present the snapshot diff against the accepted baseline: index-level changes first (new/removed/
-re-signatured members anywhere in the assemblies), then body-level changes inside the worldgen
-closure. See docs/guides/DECOMP-DIFF.md.
+Present the snapshot diff: index-level changes first (new/removed/re-signatured members anywhere in
+the assemblies), then body-level changes inside the worldgen closure. See docs/guides/DECOMP-DIFF.md.
 #>
 [CmdletBinding()]
 param(
-    [string]$Baseline,
+    [string]$Rev = 'HEAD',
     [int]$MaxLines = 60
 )
 
 . (Join-Path (Split-Path -Parent $PSCommandPath) 'common.ps1')
 $repo = Get-DecompRoot
-$snap = Join-Path $repo 'snapshots'
-if (-not $Baseline) { $Baseline = Get-BaselineDir }
 
 function Show-Capped {
     param([string[]]$Lines, [string]$More)
@@ -23,31 +20,21 @@ function Show-Capped {
     }
 }
 
-function Get-SnapshotDiff {
-    param([string]$Part, [string[]]$Options)
-    # --no-index exits 1 on any difference, so its exit code carries nothing here.
-    & git -c core.autocrlf=false diff --no-index @Options -- (Join-Path $Baseline $Part) (Join-Path $snap $Part)
-}
-
-if (-not (Test-Path (Join-Path $snap 'BUILD.txt'))) {
-    Write-Host "no snapshot at $snap — run: task decomp:snapshot" -ForegroundColor Yellow
-    exit 0
-}
-# A missing baseline produces an empty diff, which reads as "nothing changed" — the one wrong answer.
-if (-not (Test-Path (Join-Path $Baseline 'BUILD.txt'))) {
-    Write-Host "no accepted baseline at $Baseline — nothing to diff against." -ForegroundColor Yellow
-    Write-Host 'establish it first:  task decomp:accept' -ForegroundColor DarkGray
+# Untracked snapshots produce an empty diff, which reads as "nothing changed" — the one wrong answer.
+$tracked = & git -C $repo ls-tree -r --name-only $Rev -- 'snapshots'
+if (-not $tracked) {
+    Write-Host "no committed snapshot at $Rev — nothing to diff against." -ForegroundColor Yellow
+    Write-Host "establish the baseline first:  git -C $repo add snapshots && git -C $repo commit -m 'snapshot: <build>'" -ForegroundColor DarkGray
     exit 0
 }
 
-$build = Get-SnapshotDiff 'BUILD.txt'
+$build = & git -C $repo diff $Rev -- 'snapshots/BUILD.txt'
 if ($build) {
     Write-Host "`n== BUILD ==" -ForegroundColor Cyan
     $build | Where-Object { $_ -match '^[-+](?!\+\+|--)' } | ForEach-Object { Write-Host "  $_" }
 }
 
-$idxMore = "git diff --no-index $Baseline/index snapshots/index"
-$idx = Get-SnapshotDiff 'index' '-U0'
+$idx = & git -C $repo diff -U0 $Rev -- 'snapshots/index'
 $added = @($idx | Where-Object { $_ -match '^\+(?!\+\+)' } | ForEach-Object { $_.Substring(1) })
 $removed = @($idx | Where-Object { $_ -match '^-(?!--)' } | ForEach-Object { $_.Substring(1) })
 
@@ -61,23 +48,22 @@ else {
     $typeRe = '\t(?:public|internal|private|protected|static|abstract|sealed|partial|new|unsafe|readonly)[\w\s]*\b(?:class|struct|interface|enum|delegate)\b'
     $newTypes = @($added | Where-Object { $_ -match $typeRe })
     $goneTypes = @($removed | Where-Object { $_ -match $typeRe })
-    if ($newTypes) { Write-Host "  -- types added ($($newTypes.Count)) --" -ForegroundColor Green; Show-Capped $newTypes $idxMore }
-    if ($goneTypes) { Write-Host "  -- types removed ($($goneTypes.Count)) --" -ForegroundColor Red; Show-Capped $goneTypes $idxMore }
+    if ($newTypes) { Write-Host "  -- types added ($($newTypes.Count)) --" -ForegroundColor Green; Show-Capped $newTypes "git diff $Rev -- snapshots/index" }
+    if ($goneTypes) { Write-Host "  -- types removed ($($goneTypes.Count)) --" -ForegroundColor Red; Show-Capped $goneTypes "git diff $Rev -- snapshots/index" }
 
     $memAdd = @($added | Where-Object { $_ -notmatch $typeRe })
     $memGone = @($removed | Where-Object { $_ -notmatch $typeRe })
     Write-Host "  -- members: +$($memAdd.Count) / -$($memGone.Count) --" -ForegroundColor DarkGray
     $members = @($memAdd | ForEach-Object { "+ $_" }) + @($memGone | ForEach-Object { "- $_" })
-    Show-Capped $members $idxMore
+    Show-Capped $members "git diff $Rev -- snapshots/index"
 }
 
 Write-Host "`n== BODIES  (worldgen closure) ==" -ForegroundColor Cyan
-$stat = @(Get-SnapshotDiff 'src' '--stat')
+$stat = @(& git -C $repo diff --stat $Rev -- 'snapshots/src')
 if (-not $stat) { Write-Host '  no body changed' -ForegroundColor DarkGray }
 else { $stat | ForEach-Object { Write-Host "  $_" } }
 
 Write-Host "`n== NOT COVERED ==" -ForegroundColor Cyan
 Write-Host '  Base layers (height/biome/splat/topology) are native — no managed diff can see them.' -ForegroundColor DarkGray
 Write-Host '  Types outside the closure appear at signature level only, never as bodies.' -ForegroundColor DarkGray
-Write-Host "`nnext: task decomp:rot   (are our spec docs still true of this build?), then task decomp:accept" -ForegroundColor DarkGray
-exit 0
+Write-Host "`nnext: task decomp:rot   (are our spec docs still true of this build?)" -ForegroundColor DarkGray

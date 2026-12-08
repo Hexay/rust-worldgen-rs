@@ -43,7 +43,7 @@ pub fn run(
 /// The four generators as separate calls, so a stage runner can score one of them against its own
 /// captured boundary instead of re-deriving the maps before it. Each reads the maps produced
 /// earlier — the argument lists are the dependency graph.
-pub(crate) fn height(
+pub fn height(
     native: &RustNative,
     terrain: &Terrain,
     world_seed: u32,
@@ -77,7 +77,7 @@ pub(crate) fn height(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn biome(
+pub fn biome(
     native: &RustNative,
     terrain: &Terrain,
     world_seed: u32,
@@ -116,7 +116,7 @@ pub(crate) fn biome(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn topology(
+pub fn topology(
     native: &RustNative,
     terrain: &Terrain,
     world_seed: u32,
@@ -157,7 +157,7 @@ pub(crate) fn topology(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn splat(
+pub fn splat(
     native: &RustNative,
     terrain: &Terrain,
     world_seed: u32,

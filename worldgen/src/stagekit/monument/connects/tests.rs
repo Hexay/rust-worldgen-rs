@@ -33,7 +33,7 @@ fn the_push_radius_ceils_the_narrowed_product() {
 #[test]
 #[cfg_attr(not(traces), ignore = "needs MAPX_TRACES")]
 fn every_derived_connector_matches_the_recorded_one() {
-    let dir = crate::testkit::trace("25675327-4500-1337");
+    let dir = crate::testkit::port_trace("4500-1337");
     let added = crate::formats::addprefab::read(&dir).unwrap_or_else(|why| panic!("{why}"));
     let entries = std::fs::read_dir(dir.join("snapshots")).expect("the capture carries snapshots");
     // The latest boundary that recorded monuments, so every root monument is in it.
